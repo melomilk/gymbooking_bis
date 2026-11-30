@@ -118,3 +118,14 @@ check-in of both → `buddy_bonus` +15 each (not after only one), expiry by time
 inviter cancels → invitation `Cancelled`, `anon` and `authenticated` can't read `buddy_invites` directly.
 Running the migration twice is harmless; the rollback file restores the previous function and view
 definitions exactly (compared with `pg_get_functiondef`).
+
+### Notification bell (run 6) — `tests/backend/notifications.test.ts`
+
+Pure logic in `src/lib/notifications.ts`; the bell UI (`src/components/Notifications.tsx`) is not covered by automated tests.
+
+| ID | Area | Steps | Expected result | Result |
+|---|---|---|---|---|
+| TC-49 | Class soon | Bookings: confirmed in 2 h, in 4 h, started 1 h ago, cancelled by member, class cancelled by gym | Only the confirmed class in 2 h gives `class_soon` | PASS |
+| TC-50 | Friend in club | One accepted and one declined invitation; both people are in the club | Only the accepted friend gives `friend_in_club` | PASS |
+| TC-51 | Few people | Home branch (latest booking) has low load at 12:00; then medium load; then 23:00; then no bookings | `club_quiet` once per day id at 12:00 with low load; nothing in the other cases | PASS |
+| TC-52 | Invitations | Accepted 1 day ago, accepted 8 days ago, open received invite, received invite whose hold ended; 30 classes soon | `buddy_invite` then `new_friend` (newest first); old/expired skipped; list capped at 20 | PASS |

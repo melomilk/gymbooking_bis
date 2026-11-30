@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { LANGS, type Lang } from "@/lib/i18n";
 import { useAuth, useT } from "./Providers";
+import NotificationBell from "./Notifications";
 
 export default function Header() {
   const { me, logout } = useAuth();
@@ -37,6 +38,7 @@ export default function Header() {
           <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label={t("language")} className="lang">
             {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
           </select>
+          <NotificationBell />
           {me ? (
             <button className="btn ghost" onClick={async () => { await logout(); router.push("/"); }}>{t("logout")}</button>
           ) : (
