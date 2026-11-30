@@ -735,6 +735,19 @@ const en = {
   an_trainers_title: "Trainer performance",
   an_col_rating: "Rating",
   an_low_title: "Low attendance alerts (under {pct}%)",
+  // notification bell (src/lib/notifications.ts)
+  notif_title: "Notifications",
+  notif_open: "Notifications",
+  notif_open_unread: "Notifications: {n} unread",
+  notif_empty: "No notifications yet.",
+  notif_mark_all: "Mark all as read",
+  notif_left_hm: "in {h} h {m} min",
+  notif_left_m: "in {m} min",
+  notif_class_soon: "{class} starts at {time} ({left}) in {branch}. Don't be late! Cancelling now forfeits the fee.",
+  notif_friend_in_club: "Your friend {name} is in {branch} right now. Come and train together!",
+  notif_club_quiet: "Few people in {branch} right now ({present} of {capacity}). A good time to come and train!",
+  notif_buddy_invite: "{name} invites you to {class} on {day} at {time}. Accept it in My Profile.",
+  notif_new_friend: "{name} accepted your invitation to {class}. You are training friends now!",
 };
 
 export type Key = keyof typeof en;
@@ -1454,6 +1467,19 @@ const ru: Record<Key, string> = {
   an_trainers_title: "Эффективность тренеров",
   an_col_rating: "Рейтинг",
   an_low_title: "Низкая посещаемость (ниже {pct}%)",
+  // колокольчик уведомлений
+  notif_title: "Уведомления",
+  notif_open: "Уведомления",
+  notif_open_unread: "Уведомления: непрочитанных {n}",
+  notif_empty: "Пока уведомлений нет.",
+  notif_mark_all: "Отметить все прочитанными",
+  notif_left_hm: "через {h} ч {m} мин",
+  notif_left_m: "через {m} мин",
+  notif_class_soon: "{class} начнётся в {time} ({left}) в филиале {branch}. Не опаздывайте! Отмена сейчас — без возврата оплаты.",
+  notif_friend_in_club: "Ваш друг {name} сейчас в зале {branch}. Приходите на тренировку вместе!",
+  notif_club_quiet: "В {branch} сейчас мало людей ({present} из {capacity}). Самое время прийти потренироваться!",
+  notif_buddy_invite: "{name} приглашает вас на {class}: {day}, {time}. Примите приглашение в «Моём профиле».",
+  notif_new_friend: "{name} принял(а) ваше приглашение на {class}. Теперь вы друзья по тренировкам!",
 };
 
 const kk: Record<Key, string> = {
@@ -2171,6 +2197,19 @@ const kk: Record<Key, string> = {
   an_trainers_title: "Жаттықтырушылар нәтижесі",
   an_col_rating: "Рейтинг",
   an_low_title: "Төмен қатысу ({pct}% төмен)",
+  // хабарландырулар
+  notif_title: "Хабарландырулар",
+  notif_open: "Хабарландырулар",
+  notif_open_unread: "Хабарландырулар: оқылмаған {n}",
+  notif_empty: "Әзірге хабарландыру жоқ.",
+  notif_mark_all: "Барлығын оқылды деп белгілеу",
+  notif_left_hm: "{h} сағ {m} мин кейін",
+  notif_left_m: "{m} мин кейін",
+  notif_class_soon: "{class} сабағының басталуы: {time} ({left}), {branch}. Кешікпеңіз! Қазір бас тартсаңыз, төлем қайтарылмайды.",
+  notif_friend_in_club: "Досыңыз {name} қазір {branch} залында. Бірге жаттығуға келіңіз!",
+  notif_club_quiet: "{branch} залында қазір адам аз ({present} / {capacity}). Жаттығуға келуге қолайлы уақыт!",
+  notif_buddy_invite: "{name} сізді {class} сабағына шақырады: {day}, {time}. Шақыруды «Менің профилім» бетінде қабылдаңыз.",
+  notif_new_friend: "{name} {class} сабағына шақыруыңызды қабылдады. Енді сіздер бірге жаттығатын доссыздар!",
 };
 
 export const DICTS: Record<Lang, Record<Key, string>> = { en, ru, kk };

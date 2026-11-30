@@ -300,3 +300,20 @@ div.club-person { cursor: default; }
 .inline-bar { display: flex; align-items: center; gap: .5rem; min-width: 7.5rem; }
 .inline-bar .bar { flex: 1; margin: 0; }
 .inline-bar span { font-size: .82rem; font-variant-numeric: tabular-nums; min-width: 2.5rem; text-align: right; }
+/* --- notification bell (components/Notifications.tsx) --- */
+.notif { position: relative; }
+.notif-bell { position: relative; background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: .4rem .5rem; cursor: pointer; display: flex; }
+.notif-bell:hover { border-color: var(--brand); }
+.notif-badge { position: absolute; top: -6px; right: -6px; background: var(--brand); color: #fff; font-size: .68rem; font-weight: 700; min-width: 18px; height: 18px; border-radius: 99px; display: flex; align-items: center; justify-content: center; padding: 0 4px; }
+.notif-panel { position: absolute; right: 0; top: calc(100% + .5rem); width: min(360px, 92vw); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35); z-index: 15; }
+.notif-head { display: flex; justify-content: space-between; align-items: center; padding: .7rem .9rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+.notif-empty { padding: 1rem .9rem; }
+.notif-list { list-style: none; margin: 0; padding: 0; }
+.notif-item { display: flex; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: .7rem .9rem; color: var(--text); font: inherit; font-size: .9rem; cursor: pointer; }
+.notif-item:hover { background: var(--panel2); }
+.notif-item.unread { border-left: 3px solid var(--brand); background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.notif-item.class_soon.unread { border-left-color: var(--warn); }
+.notif-item.club_quiet.unread { border-left-color: var(--good); }
+.notif-icon { font-size: 1.1rem; line-height: 1.3; }
+.notif-text { display: flex; flex-direction: column; gap: .2rem; }
+.notif-time { font-size: .75rem; }
