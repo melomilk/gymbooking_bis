@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type {
-  Api, AttendanceRow, BookingRow, CertificateFile, Entity, Leaderboard, MyReview, PointsEntry, PointsSummary, Redemption,
+  AdminAnalytics, Api, AttendanceRow, BookingRow, CertificateFile, Entity, Leaderboard, MyReview, PointsEntry, PointsSummary, Redemption,
   ResetRequest, Result, Review, Reward, Row, SessionRow, TrainerApplication, TrainerRating, WaitlistEntry,
   ClassTypeOption, RoomOption, SessionRequest, ClubNow, ClubVisit, MemberLookup, PublicProfile, BuddyInvite,
 } from "./types";
@@ -258,6 +258,14 @@ export const supabaseApi: Api = {
     const { data } = await sb().from("v_attendance_report").select("*")
       .lt("end_time", now()).order("start_time", { ascending: false }).limit(100);
     return (data ?? []) as AttendanceRow[];
+  },
+
+  async adminAnalytics(opts) {
+    const { data, error } = await sb().rpc("admin_analytics", {
+      p_days: opts?.days ?? null,
+      p_branch_id: opts?.branchId ?? null,
+    });
+    return error || !data ? null : (data as AdminAnalytics);
   },
 
   // ---------- excused no-show (migration_excuse_no_show.sql) ----------

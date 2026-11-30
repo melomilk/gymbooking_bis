@@ -110,6 +110,24 @@ export type AttendanceRow = {
   booked: number; attended: number; no_show: number;
 };
 
+// ---------- admin analytics (migration_admin_analytics.sql) ----------
+export type AdminAnalyticsHour = { hour: number; count: number };
+export type AdminAnalyticsBranchVisits = {
+  branch_id: number; branch_name: string; visits: number; present: number; capacity: number;
+};
+export type AdminAnalyticsPlanRevenue = {
+  months: MembershipPlanMonths; count: number; revenue_kzt: number;
+};
+export type AdminAnalytics = {
+  visits_total: number;
+  visits_now: number;
+  visit_hours: AdminAnalyticsHour[];
+  visits_by_branch: AdminAnalyticsBranchVisits[];
+  renewals_count: number;
+  revenue_kzt: number;
+  renewals_by_plan: AdminAnalyticsPlanRevenue[];
+};
+
 export type Reader = { reader_id: string; branch_id: number; branch_name: string; check_in_method: string };
 
 export type RegisterInput = { name: string; surname: string; phone: string; password: string; lang: Lang };
@@ -352,6 +370,8 @@ export interface Api {
   manualCheckIn(bookingId: number): Promise<Result>;
   /** Finished sessions with booked / attended / no-show counts, newest first (admin only). */
   attendanceReport(): Promise<AttendanceRow[]>;
+  /** Aggregated club visits & renewal revenue for the admin dashboard (admin only; null if unavailable). */
+  adminAnalytics(opts?: { days?: number | null; branchId?: number | null }): Promise<AdminAnalytics | null>;
   /** No-shows and excused bookings of the last 30 days, newest first (admin only). */
   noShowBookings(): Promise<BookingRow[]>;
   /**

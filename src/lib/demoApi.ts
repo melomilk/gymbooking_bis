@@ -2,12 +2,12 @@
 // (localStorage). Used automatically when the Supabase env vars are not set.
 // Passwords are stored as salted PBKDF2 hashes even here (NFR-03).
 import type {
-  Api, AttendanceRow, CertificateFile, TrainerApplication, Branch, BookingRow, ClassType, Entity, Me, MemberRow, Reader, Result, Room, RosterRow, Row, SessionRow, Trainer,
+  AdminAnalytics, Api, AttendanceRow, CertificateFile, TrainerApplication, Branch, BookingRow, ClassType, Entity, Me, MemberRow, MembershipPlanMonths, Reader, Result, Room, RosterRow, Row, SessionRow, Trainer,
   Leaderboard, MyReview, PointsEntry, PointsSummary, Redemption, Review, Reward, TrainerRating, WaitlistEntry, SessionRequest,
   ClubPerson, ClubVisit, MemberLookup, PublicProfile, BuddyInvite,
 } from "./types";
 import { CERT_MAX_BYTES, CERT_MAX_FILES, CERT_TYPES, ENTITY_ID, EXCUSE_DOC_MAX_BYTES, EXCUSE_DOC_TYPES,
-  POINTS, REVIEW_MAX_CHARS, REVIEW_WINDOW_DAYS, REWARD_KINDS, WAITLIST_CLOSES_MS, WAITLIST_MAX,
+  MEMBERSHIP_PLANS, POINTS, REVIEW_MAX_CHARS, REVIEW_WINDOW_DAYS, REWARD_KINDS, WAITLIST_CLOSES_MS, WAITLIST_MAX,
   REQUEST_MAX_DAYS, REQUEST_MAX_PENDING, REQUEST_MIN_AHEAD_MS, REQUEST_NOTE_MAX, DEFAULT_CLUB_CAPACITY, VISIT_MAX_MS,
   BUDDY_HOLD_MS, BUDDY_MAX_PENDING } from "./types";
 import { clubLoad, initialsOf, shortName } from "./club";
@@ -51,7 +51,10 @@ type Extra = {
   visits: DVisit[];
   /** "going with a friend" invitations (migration_buddy_invite.sql) */
   buddyInvites: DBuddy[];
+  /** membership renewals log (migration_admin_analytics.sql) */
+  renewals: DRenewal[];
 };
+type DRenewal = { renewal_id: number; member_id: number; months: MembershipPlanMonths; price_kzt: number; renewed_at: string };
 type DBuddy = { invite_id: number; inviter_id: number; inviter_booking_id: number; session_id: number; friend_phone: string;
   friend_member_id: number | null; friend_booking_id: number | null; status: BuddyInvite["status"];
   created_at: string; expires_at: string; responded_at: string | null; bonus_at: string | null };
@@ -81,10 +84,10 @@ const STARTER_REWARDS: Omit<Reward, "reward_id">[] = [
 /** Stores saved by an older version lack the new lists. */
 function normalize(st: Store): Store {
   st.rewards ??= STARTER_REWARDS.map((r, i) => ({ ...r, reward_id: i + 1 }));
-  st.redemptions ??= []; st.waitlist ??= []; st.reviews ??= []; st.reviewPoints ??= {}; st.sessionRequests ??= []; st.visits ??= []; st.buddyInvites ??= [];
+  st.redemptions ??= []; st.waitlist ??= []; st.reviews ??= []; st.reviewPoints ??= {}; st.sessionRequests ??= []; st.visits ??= []; st.buddyInvites ??= []; st.renewals ??= [];
   for (const b of st.branches) b.club_capacity ??= DEFAULT_CLUB_CAPACITY;
   st.seq.rewards ??= st.rewards.reduce((m, r) => Math.max(m, r.reward_id), 0);
-  for (const k of ["redemptions", "waitlist", "reviews", "sessionRequests", "visits", "buddyInvites"]) st.seq[k] ??= 0;
+  for (const k of ["redemptions", "waitlist", "reviews", "sessionRequests", "visits", "buddyInvites", "renewals"]) st.seq[k] ??= 0;
   return st;
 }
 
@@ -208,6 +211,17 @@ function seedClub(st: Store) {
     past(id, branch || 1, count);
     if (branch) visit(id, branch, now - (8 + i * 9) * 60_000, true);
   });
+  // Sample past renewals so the admin analytics revenue card has realistic demo history
+  const sampleRenewals: [number, MembershipPlanMonths, number][] = [
+    [4, 3, 20], [5, 1, 12], [6, 6, 5], [7, 3, 2],
+  ];
+  for (const [mid, months, daysAgo] of sampleRenewals) {
+    const plan = MEMBERSHIP_PLANS.find((p) => p.months === months)!;
+    st.renewals.push({
+      renewal_id: ++st.seq.renewals, member_id: mid, months, price_kzt: plan.priceKzt,
+      renewed_at: new Date(now - daysAgo * 86400_000).toISOString(),
+    });
+  }
 }
 
 /**
@@ -969,6 +983,55 @@ export const demoApi: Api = {
         };
       });
   },
+
+  async adminAnalytics(opts) {
+    const st = await load();
+    if (!isAdmin(st)) return null;
+    const days = opts?.days ?? null;
+    const branchId = opts?.branchId ?? null;
+    const cutoff = days && days > 0 ? Date.now() - days * 86400_000 : null;
+    const inPeriod = (iso: string) => cutoff === null || new Date(iso).getTime() >= cutoff;
+
+    const visits = st.visits.filter((v) => inPeriod(v.entered_at) && (branchId === null || v.branch_id === branchId));
+    const hourCounts = new Map<number, number>();
+    for (const v of visits) {
+      const h = new Date(new Date(v.entered_at).getTime() + TZ_OFFSET_H * 3600_000).getUTCHours();
+      hourCounts.set(h, (hourCounts.get(h) ?? 0) + 1);
+    }
+    const visit_hours = [...hourCounts.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([hour, count]) => ({ hour, count }));
+
+    const branches = branchId === null ? st.branches : st.branches.filter((b) => b.branch_id === branchId);
+    const visits_by_branch = branches.map((b) => ({
+      branch_id: b.branch_id,
+      branch_name: b.branch_name,
+      visits: visits.filter((v) => v.branch_id === b.branch_id).length,
+      present: st.visits.filter((v) => v.branch_id === b.branch_id && visitOpen(v)).length,
+      capacity: b.club_capacity ?? DEFAULT_CLUB_CAPACITY,
+    }));
+    const visits_now = visits_by_branch.reduce((sum, b) => sum + b.present, 0);
+
+    const renewals = st.renewals.filter((r) => inPeriod(r.renewed_at));
+    const renewals_by_plan = MEMBERSHIP_PLANS.map((p) => {
+      const rows = renewals.filter((r) => r.months === p.months);
+      return {
+        months: p.months,
+        count: rows.length,
+        revenue_kzt: rows.reduce((sum, r) => sum + r.price_kzt, 0),
+      };
+    });
+
+    return {
+      visits_total: visits.length,
+      visits_now,
+      visit_hours,
+      visits_by_branch,
+      renewals_count: renewals.length,
+      revenue_kzt: renewals.reduce((sum, r) => sum + r.price_kzt, 0),
+      renewals_by_plan,
+    };
+  },
   // ---------- excused no-show (same rules as migration_excuse_no_show.sql) ----------
   async noShowBookings() {
     const st = await load();
@@ -1552,10 +1615,14 @@ export const demoApi: Api = {
     if (!m) return no("not_signed_in");
     if (m.role === "Admin" || m.role === "Receptionist") return no("staff_cannot_renew");
     if (m.membership_status === "Suspended") return no("membership_suspended");
-    if (months !== 1 && months !== 3 && months !== 6) return no("invalid_plan");
+    const plan = MEMBERSHIP_PLANS.find((p) => p.months === months);
+    if (!plan) return no("invalid_plan");
     const expiry = nextMembershipExpiry(m.membership_expiry, months, todayYmd());
     m.membership_status = "Active";
     m.membership_expiry = expiry;
+    st.renewals.push({
+      renewal_id: ++st.seq.renewals, member_id: m.member_id, months, price_kzt: plan.priceKzt, renewed_at: nowIso(),
+    });
     save(st);
     return { ok: true, code: "membership_renewed", membership_expiry: expiry };
   },

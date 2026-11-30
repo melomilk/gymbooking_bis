@@ -607,4 +607,99 @@ describe("Right now in the club (public profiles and club load)", () => {
     expect(await api.renewMembership(1)).toMatchObject({ ok: false, code: "membership_suspended" });
     expect((await api.getMe())?.membership_expiry).toBe(m.membership_expiry);
   });
+
+  it("TC-46 admin analytics: admin-only access and renewal revenue tracking", async () => {
+    expect(await api.adminAnalytics()).toBeNull();
+    const m = await registerMember("+77019997711", "secret123");
+    expect(await api.adminAnalytics()).toBeNull();
+    await api.logout();
+
+    await loginReception();
+    expect(await api.adminAnalytics()).toBeNull();
+    await api.logout();
+
+    await loginAdmin();
+    const before = (await api.adminAnalytics())!;
+    expect(before).not.toBeNull();
+    expect(before.renewals_count).toBe(4);
+    expect(before.revenue_kzt).toBe(167000);
+    expect(before.visits_total).toBeGreaterThan(0);
+    expect(before.visits_now).toBe(14);
+    await api.logout();
+
+    await api.login(m.phone_number, "secret123");
+    expect(await api.renewMembership(6)).toMatchObject({ ok: true, code: "membership_renewed" });
+    await api.logout();
+
+    await loginAdmin();
+    const after = (await api.adminAnalytics())!;
+    expect(after.renewals_count).toBe(5);
+    expect(after.revenue_kzt).toBe(239000);
+    expect(after.renewals_by_plan.find((p) => p.months === 6)).toMatchObject({ months: 6, count: 2, revenue_kzt: 144000 });
+  });
+
+  it("TC-47 admin analytics: period and branch filters narrow visits and renewals", async () => {
+    await loginAdmin();
+    const all = (await api.adminAnalytics())!;
+    const last7 = (await api.adminAnalytics({ days: 7 }))!;
+    expect(last7.renewals_count).toBe(2); // seeded 5d and 2d ago; 20d and 12d excluded
+    expect(last7.revenue_kzt).toBe(112000); // 72000 + 40000
+    expect(last7.visits_total).toBeLessThanOrEqual(all.visits_total);
+
+    const riverside = (await api.adminAnalytics({ branchId: RIVERSIDE }))!;
+    expect(riverside.visits_by_branch).toHaveLength(1);
+    expect(riverside.visits_by_branch[0].branch_id).toBe(RIVERSIDE);
+    expect(riverside.visits_now).toBe(2);
+    const hoursSum = riverside.visit_hours.reduce((sum, h) => sum + h.count, 0);
+    expect(hoursSum).toBe(riverside.visits_total);
+  });
+
+  it("TC-48 dashboard stats aggregation and safe CSV export", async () => {
+    const {
+      attendanceRate, fillRate, fmtRate, computeDashboardStats, csvCell, attendanceCsv, analyticsSummaryCsv,
+    } = await import("../../src/lib/stats");
+    expect(attendanceRate(0, 0)).toBeNull();
+    expect(attendanceRate(3, 1)).toBe(75);
+    expect(fillRate(5, 0)).toBeNull();
+    expect(fillRate(12, 15)).toBe(80);
+    expect(fmtRate(null)).toBe("—");
+    expect(fmtRate(80)).toBe("80%");
+
+    await loginAdmin();
+    const [sessions, report, members, branches, ratings, analytics] = await Promise.all([
+      api.listSessions({ includePast: true, includeCancelled: true }),
+      api.attendanceReport(),
+      api.adminList("members"),
+      api.adminList("branches"),
+      api.trainerRatings(),
+      api.adminAnalytics(),
+    ]);
+    const stats = computeDashboardStats({
+      report,
+      sessions,
+      members: members as Parameters<typeof computeDashboardStats>[0]["members"],
+      branches: branches as Parameters<typeof computeDashboardStats>[0]["branches"],
+      ratings,
+      days: null,
+      branchId: null,
+    });
+    expect(stats.summary.sessionsCount).toBeGreaterThan(0);
+    expect(stats.summary.attendanceRate).not.toBeNull();
+    expect(stats.byClass.length).toBeGreaterThan(0);
+    expect(stats.byBranch.length).toBe(2);
+    expect(stats.byTrainer.some((t) => t.avg_rating === 5)).toBe(true);
+    expect(stats.memberHealth.total).toBe(members.length - 2); // excludes Admin & Receptionist
+
+    // Formula injection & special characters
+    expect(csvCell("=CMD()")).toBe("'=CMD()");
+    expect(csvCell('Hello, "Gym"')).toBe('"Hello, ""Gym"""');
+
+    const attCsv = attendanceCsv(report);
+    expect(attCsv.startsWith("\uFEFFSession ID,Date (Almaty)")).toBe(true);
+    expect(attCsv.split("\r\n").length).toBe(report.length + 1);
+
+    const sumCsv = analyticsSummaryCsv(stats, analytics, { period: "All time", branch: "All branches" });
+    expect(sumCsv.startsWith("\uFEFFSection,Name / Metric")).toBe(true);
+    expect(sumCsv).toContain("Club visits");
+  });
 });

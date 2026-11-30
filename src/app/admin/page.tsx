@@ -12,17 +12,19 @@ import type { ExcuseReason, TrainerApplication } from "@/lib/types";
 import { EXCUSE_DOC_TYPES, EXCUSE_REASONS } from "@/lib/types";
 import type { AttendanceRow, BookingRow, Branch, ClassType, Entity, MemberRow, Reader, Result, Room, Row, SessionRow, Trainer } from "@/lib/types";
 import type { Key } from "@/lib/i18n";
-import { attendanceRate, fmtRate, LOW_ATTENDANCE } from "@/lib/stats";
+import { attendanceCsv, attendanceRate, fmtRate, LOW_ATTENDANCE } from "@/lib/stats";
 import { useSessionState } from "@/lib/useSessionState";
 import { StaffClubVisits } from "@/components/ClubNow";
+import AdminAnalytics, { downloadCsv } from "@/components/AdminAnalytics";
 
-type Tab = "sessions" | "classes" | "trainers" | "branches" | "rooms" | "members" | "applications" | "checkin" | "noshows" | "report"
+type Tab = "sessions" | "classes" | "trainers" | "branches" | "rooms" | "members" | "applications" | "checkin" | "noshows" | "report" | "analytics"
   | "rewards" | "redemptions" | "reviews" | "sessionrequests" | "club";
 const TABS: { id: Tab; label: Key }[] = [
   { id: "sessions", label: "tab_sessions" }, { id: "classes", label: "tab_classes" }, { id: "trainers", label: "tab_trainers" },
   { id: "branches", label: "tab_branches" }, { id: "rooms", label: "tab_rooms" }, { id: "members", label: "tab_members" },
   { id: "applications", label: "tab_applications" }, { id: "sessionrequests", label: "tab_session_requests" },
   { id: "club", label: "tab_club" }, { id: "checkin", label: "tab_checkin" }, { id: "noshows", label: "tab_noshows" }, { id: "report", label: "tab_report" },
+  { id: "analytics", label: "tab_analytics" },
   { id: "rewards", label: "tab_rewards" }, { id: "redemptions", label: "tab_redemptions" }, { id: "reviews", label: "tab_reviews" },
 ];
 
@@ -282,6 +284,8 @@ export default function AdminPage() {
         <AdminReviews onResult={onResult} />
       ) : tab === "report" ? (
         <AttendanceReport rows={data.report} />
+      ) : tab === "analytics" ? (
+        <AdminAnalytics sessions={data.sessions} report={data.report} members={data.members} branches={data.branches} />
       ) : tab === "noshows" ? (
         <NoShows rows={data.noShows} onResult={onResult} />
       ) : tab === "applications" ? (
@@ -351,7 +355,12 @@ function AttendanceReport({ rows }: { rows: AttendanceRow[] }) {
   const noShow = rows.reduce((sum, r) => sum + r.no_show, 0);
   return (
     <>
-      <p className="muted small">{t("report_desc")}</p>
+      <div className="toolbar">
+        <p className="muted small grow">{t("report_desc")}</p>
+        <button className="btn ghost" onClick={() => downloadCsv(`pulsegym-attendance-${dayKey(new Date().toISOString())}.csv`, attendanceCsv(rows))}>
+          {t("an_export_attendance")}
+        </button>
+      </div>
       <div className="notice">
         <b>{t("report_total", { rate: fmtRate(attendanceRate(attended, noShow)), attended, no_show: noShow })}</b>
       </div>

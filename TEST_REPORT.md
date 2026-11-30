@@ -16,6 +16,7 @@ Automated tests for the application's business logic (the "backend" of this proj
 | 2. After fixing BUG-01 (+ TC-21) | 21 | 21 | 0 |
 | 3. "Right now in the club" added (+ TC-33…TC-36), whole suite | 56 | 56 | 0 |
 | 4. Membership renewal added (+ TC-37…TC-38), whole suite | 58 | 58 | 0 |
+| 5. Admin analytics & CSV export (+ TC-46…TC-48), whole suite | 68 | 68 | 0 |
 | 5. "Going with a friend" added (+ TC-39…TC-45), whole suite | 65 | 65 | 0 |
 
 ## 3. Test cases
@@ -59,6 +60,14 @@ Automated tests for the application's business logic (the "backend" of this proj
 |---|---|---|---|---|
 | TC-37 | Membership renewal | Active member renews for 3 months; admin expires membership; member renews for 1 month (month-end clamping) then 6 months | Active extends from current `membership_expiry`; expired starts from today (`2026-01-31` + 1 mo → `2026-02-28`, leap year `2028-02-29`) and restores `effective_status = Active` | PASS |
 | TC-38 | Membership renewal guards | Call `renewMembership` while logged out, as Admin, as Receptionist, with invalid plan (`2`), and as Suspended member | `not_signed_in`, `staff_cannot_renew`, `invalid_plan`, `membership_suspended` (expiry unchanged) | PASS |
+
+### Admin analytics & CSV export (run 5)
+
+| ID | Area | Steps | Expected result | Result |
+|---|---|---|---|---|
+| TC-46 | Admin analytics & renewals | Call `adminAnalytics` logged out, as Member, as Receptionist, then as Admin before and after a 6-month renewal | `null` for non-admins; Admin sees seeded visits/renewals (`4` / `167 000 KZT`), then `5` / `239 000 KZT` after renewal | PASS |
+| TC-47 | Analytics filters | Call `adminAnalytics` with `days: 7` and `branchId: 2` (Riverside) | 7-day filter narrows renewals to `2` (`112 000 KZT`); branch filter returns only Riverside (`visits_now = 2`) and matching `visit_hours` | PASS |
+| TC-48 | Stats & CSV export | Run `attendanceRate`, `fillRate`, `computeDashboardStats`, `csvCell`, `attendanceCsv`, `analyticsSummaryCsv` | Rates, group breakdowns, peak hours, member health (`total = members - 2`), formula-injection escaping (`'=CMD()`), and UTF-8 BOM CSV output | PASS |
 
 SQL (`migration_club_presence.sql`) was applied to PostgreSQL 16 with a stub of the Supabase `auth` schema on top of `schema.sql` and checked by hand: all result codes above, public/private names in `club_now()` for a member and for a logged-out user, `public_profile()` of a private member is `null`, a visit older than 3 h stops counting and is closed on the next arrival. RLS and grants in a real Supabase project were not executed.
 
