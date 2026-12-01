@@ -85,13 +85,13 @@ Without the migrations these methods return empty data (`[]`, `{}`, `null`), so 
 | `myRedemptions()` / `cancelRedemption(id)` | `Redemption[]` / `Result` | refund of points and stock |
 | `staffRedemptions()` / `useRedemption(id)` | `Redemption[]` / `Result` | front desk; `redemption_used`, `redemption_auto` |
 | `waitlistCounts()` / `myWaitlist()` | map / `WaitlistEntry[]` | |
-| `joinWaitlist(id)` / `leaveWaitlist(id)` | `Result` | `waitlist_joined` + `position`, `has_free_places`, `waitlist_closed`, `waitlist_limit` |
+| `joinWaitlist(id)` / `leaveWaitlist(id)` | `Result` | Subscribe to / unsubscribe from "a place is free" for a full class (until it starts). `waitlist_joined`, `has_free_places`, `already_waiting`, `already_booked`, `class_started`, `waitlist_limit`, `waitlist_left`, `not_waiting`. Nobody is booked automatically: `myWaitlist()` entries get `notified_at` when a place frees up and the bell shows it. |
 | `trainerRatings()` / `myReviews()` / `listReviews()` | lists | `listReviews`: trainer (no names) or admin |
 | `submitReview(booking, rating, comment)` | `Result` | `review_saved_points`, `review_saved`, `review_not_attended`, `review_too_late` |
 | `deleteReview(id)` | `Result` | admin only |
 | `requestOptions()` | `{classes, rooms}` | class types and rooms for the trainer's form |
 | `listSessionRequests()` | `SessionRequest[]` | trainer: own; admin: all, pending first |
-| `submitSessionRequest(i)` | `Result` | `request_sent`, `request_too_soon`, `room_overlap`, `trainer_overlap`, `request_overlap`, `capacity_exceeds_room` |
+| `submitSessionRequest(i)` | `Result` | At least 6 hours ahead; overlapping own requests are allowed. `request_sent`, `request_too_soon`, `room_overlap`, `trainer_overlap`, `capacity_exceeds_room` |
 | `withdrawSessionRequest(id)` / `reviewSessionRequest(id, approve, reason?)` | `Result` | `request_approved` creates the class; `request_expired` if the time has passed |
 
 ### Admin (FR-09)
@@ -274,7 +274,7 @@ A visit without "left" counts as finished 3 hours after arrival (`VISIT_MAX_MS`)
 
 Rules: one friend per booking, at most 3 held places per member at a time (`BUDDY_MAX_PENDING`).
 A held place counts in `spots_taken` and in every capacity check (booking, waitlist). When the
-hold ends (declined, withdrawn, expired, inviter cancelled) the waitlist gets the place.
+hold ends (declined, withdrawn, expired, inviter cancelled) the subscribers of the class are notified.
 When both bookings become `Attended` (NFC check-in, or the front desk when the reader fails),
 both members get `+15` points with reason `buddy_bonus`, once.
 

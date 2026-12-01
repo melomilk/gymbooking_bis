@@ -82,7 +82,7 @@ describe("Going with a friend", () => {
     expect((await api.acceptBuddyInvite(got[0].invite_id)).code).toBe("buddy_accepted");
   });
 
-  it("TC-42 after 2 hours the hold ends by itself and the waitlist gets the place", async () => {
+  it("TC-42 after 2 hours the hold ends by itself and the subscribers are notified about the place", async () => {
     const s = await adminCreateSession(2 * DAY, { capacity: 2 });
     await people(A, B, C);
     const a = await bookAs(A, s.session_id);
@@ -91,8 +91,11 @@ describe("Going with a friend", () => {
     expect((await api.joinWaitlist(s.session_id)).code).toBe("waitlist_joined"); // full because of the hold
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 2 * H + 60_000);
-    const c = await as(C);
-    expect((await api.myBookings(c.member_id)).find((x) => x.session_id === s.session_id)?.booking_status).toBe("Confirmed");
+    await as(B);
+    await api.myBuddyInvites();                       // reading the invitations ends the expired hold
+    await as(C);
+    expect((await api.myWaitlist())[0].notified_at).not.toBeNull();   // notified, not booked automatically
+    expect((await api.book(s.session_id)).code).toBe("booked");
     await as(B);
     const got = (await api.myBuddyInvites())[0];
     expect(got.status).toBe("Expired");

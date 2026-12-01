@@ -199,10 +199,16 @@ export function AdminSessionRequests({ onResult }: { onResult: (r: Result) => vo
             <div className="small">{t("with_trainer", { name: q.trainer_name })} · {q.branch_name}, {q.room_name} · {t("sr_capacity_of", { n: q.capacity, max: q.max_capacity })}</div>
             {q.note && <div className="small bio">“{q.note}”</div>}
             <div className="small muted">{t("app_submitted")}: {fmtDateTime(q.created_at, lang)}{q.reject_reason ? ` · ${t("app_reason", { reason: q.reject_reason })}` : ""}</div>
-            {q.status === "Pending" && (
+            {/* a rejected request can be reviewed again while the class is still ahead */}
+            {q.status === "Rejected" && Date.parse(q.start_time) > Date.now() && (
+              <div className="small muted">{t("sr_rereview_hint")}</div>
+            )}
+            {(q.status === "Pending" || (q.status === "Rejected" && Date.parse(q.start_time) > Date.now())) && (
               <div className="right">
                 <button className="btn" disabled={busy === q.request_id} onClick={() => decide(q, true)}>{t("sr_approve")}</button>
-                <button className="btn ghost" disabled={busy === q.request_id} onClick={() => setRejecting(q)}>{t("reject")}</button>
+                <button className="btn ghost" disabled={busy === q.request_id} onClick={() => { setReason(q.reject_reason ?? ""); setRejecting(q); }}>
+                  {q.status === "Rejected" ? t("sr_reject_again") : t("reject")}
+                </button>
               </div>
             )}
           </li>

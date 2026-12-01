@@ -6,6 +6,7 @@ import Toast, { type ToastMsg } from "@/components/Toast";
 import { CHECKIN_OPENS_MS, fmtDayShort, fmtTime } from "@/lib/format";
 import type { BookingRow, Reader, Result } from "@/lib/types";
 import { useSessionState } from "@/lib/useSessionState";
+import { useNow } from "@/lib/useNow";
 import { StaffRedemptions } from "@/components/Rewards";
 import { StaffClubVisits } from "@/components/ClubNow";
 
@@ -39,9 +40,10 @@ export default function ReceptionistPage() {
     [tr, load]
   );
 
+  // ticks every 30 s: "Manual check-in" appears by itself once the class has started
+  const now = useNow();
   if (!allowed || !bookings) return <p className="muted">{t("loading")}</p>;
 
-  const now = Date.now();
   const q = filter.trim().toLowerCase();
   const visible = q
     ? bookings.filter(

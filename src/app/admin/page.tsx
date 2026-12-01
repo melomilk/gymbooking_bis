@@ -8,6 +8,7 @@ import CrudSection, { type CrudConfig, type Form } from "@/components/CrudSectio
 import Toast, { type ToastMsg } from "@/components/Toast";
 import { CHECKIN_OPENS_MS, dayKey, fmtDate, fmtDayShort, fmtTime, toIso } from "@/lib/format";
 import Modal from "@/components/Modal";
+import { useNow } from "@/lib/useNow";
 import type { ExcuseReason, TrainerApplication } from "@/lib/types";
 import { EXCUSE_DOC_TYPES, EXCUSE_REASONS } from "@/lib/types";
 import type { AttendanceRow, BookingRow, Branch, ClassType, Entity, MemberRow, Reader, Result, Room, Row, SessionRow, Trainer } from "@/lib/types";
@@ -67,6 +68,8 @@ export default function AdminPage() {
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
 
   const [reqTick, setReqTick] = useState(0); // refreshes the class-request badge
+  // ticks every 30 s: "Manual check-in" appears by itself once the class has started
+  const now = useNow();
   const pendingRequests = usePendingRequests(allowed, reqTick);
   const onResult = useCallback((r: Result) => {
     setToast({ ok: r.ok, text: tr(r) });
@@ -86,7 +89,6 @@ export default function AdminPage() {
   // ---------- Sessions (FR-09 example: new Pilates session, capacity 15) ----------
   const durationOf = (classId: string) => data.classes.find((c) => c.class_id === Number(classId))?.duration_min ?? 60;
   const roomMax = (roomId: string) => data.rooms.find((r) => r.room_id === Number(roomId))?.max_capacity ?? 0;
-  const now = Date.now();
   const sessionsCfg: CrudConfig = {
     rows: data.sessions.filter((x) => showPast || new Date(x.end_time).getTime() > now) as unknown as Row[],
     id: (r) => Number(r.session_id),

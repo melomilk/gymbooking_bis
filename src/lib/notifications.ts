@@ -1,7 +1,7 @@
 // Notification bell: built in the browser from data the member can already read
 // (own bookings, buddy invitations, "right now in the club"). No new table is needed.
 // A "friend" = someone you went to a class with through "Going with a friend" (invite Accepted).
-import type { BookingRow, Branch, BuddyInvite, ClubNow } from "./types";
+import type { BookingRow, Branch, BuddyInvite, ClubNow, WaitlistEntry } from "./types";
 import { FREE_CANCEL_MS, dayKey } from "./format";
 
 /** "Your class is soon" appears this long before the start (= the free-cancellation window, FR-06). */
@@ -17,7 +17,8 @@ export type Notif =
   | { id: string; kind: "friend_in_club"; at: string; href: string; name: string; branchName: string }
   | { id: string; kind: "club_quiet"; at: string; href: string; branchName: string; present: number; capacity: number }
   | { id: string; kind: "buddy_invite"; at: string; href: string; name: string; className: string; startTime: string }
-  | { id: string; kind: "new_friend"; at: string; href: string; name: string; className: string };
+  | { id: string; kind: "new_friend"; at: string; href: string; name: string; className: string }
+  | { id: string; kind: "place_free"; at: string; href: string; className: string; branchName: string; startTime: string };
 
 export type NotifInput = {
   now: number;
@@ -25,6 +26,8 @@ export type NotifInput = {
   invites: BuddyInvite[];
   /** clubNow() of every branch (null = migration not applied) */
   clubs: { branch: Branch; club: ClubNow | null }[];
+  /** own "tell me when a place is free" subscriptions (optional: [] without the migration) */
+  waitlist?: WaitlistEntry[];
 };
 
 const almatyHour = (ms: number) => (new Date(ms).getUTCHours() + 5) % 24;
@@ -46,7 +49,7 @@ export function homeBranchId(bookings: BookingRow[]): number | null {
   return last?.branch_id ?? null;
 }
 
-export function buildNotifications({ now, bookings, invites, clubs }: NotifInput): Notif[] {
+export function buildNotifications({ now, bookings, invites, clubs, waitlist = [] }: NotifInput): Notif[] {
   const out: Notif[] = [];
   const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -90,6 +93,14 @@ export function buildNotifications({ now, bookings, invites, clubs }: NotifInput
       out.push({ id: `new_friend:${i.invite_id}`, kind: "new_friend", at, href: "/profile",
         name: i.friend_name, className: i.class_name });
     }
+  }
+
+  // 5. "A place freed up" in a class I subscribed to (still subscribed, class not started).
+  // The id has the time, so a place freeing up again later is a new notification.
+  for (const w of waitlist) {
+    if (w.status !== "Waiting" || !w.notified_at || Date.parse(w.start_time) <= now) continue;
+    out.push({ id: `place_free:${w.entry_id}:${w.notified_at}`, kind: "place_free", at: w.notified_at, href: "/",
+      className: w.class_name, branchName: w.branch_name, startTime: w.start_time });
   }
 
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, NOTIF_MAX);

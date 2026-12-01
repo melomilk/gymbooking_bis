@@ -1,7 +1,7 @@
 // Notification bell: pure logic in src/lib/notifications.ts (no API calls).
 import { describe, it, expect } from "vitest";
 import { buildNotifications, friendNames, NOTIF_MAX } from "../../src/lib/notifications";
-import type { BookingRow, Branch, BuddyInvite, ClubNow } from "../../src/lib/types";
+import type { BookingRow, Branch, BuddyInvite, ClubNow, WaitlistEntry } from "../../src/lib/types";
 import { H, DAY } from "./helpers";
 
 // 2026-12-01 12:00 in Almaty (07:00 UTC): the gym is open
@@ -74,5 +74,28 @@ describe("Notification bell", () => {
 
     const many = Array.from({ length: 30 }, (_, i) => booking({ booking_id: i + 1, start_time: iso(NOW + H + i * 60_000) }));
     expect(buildNotifications({ now: NOW, bookings: many, invites: [], clubs: [] })).toHaveLength(NOTIF_MAX);
+  });
+
+  it("TC-56 place free: only active subscriptions with notified_at and a class that has not started", () => {
+    const sub = (o: Partial<WaitlistEntry>): WaitlistEntry => ({
+      entry_id: 1, session_id: 1, booking_id: null, status: "Waiting", promoted_auto: false, status_reason: null,
+      position: 1, created_at: iso(NOW - DAY), updated_at: iso(NOW - 10 * 60_000), notified_at: iso(NOW - 10 * 60_000),
+      class_name: "Pilates", trainer_name: "T", branch_name: "Downtown", room_name: "A",
+      start_time: iso(NOW + DAY), end_time: iso(NOW + DAY + H), ...o,
+    });
+    const waitlist = [
+      sub({ entry_id: 1 }),                                                   // yes
+      sub({ entry_id: 2, notified_at: null }),                                // no place freed yet
+      sub({ entry_id: 3, status: "Left" }),                                   // unsubscribed
+      sub({ entry_id: 4, status: "Expired" }),                                // class cancelled
+      sub({ entry_id: 5, status: "Promoted" }),                               // already booked it
+      sub({ entry_id: 6, start_time: iso(NOW - H), end_time: iso(NOW) }),     // already started
+    ];
+    const n = buildNotifications({ now: NOW, bookings: [], invites: [], clubs: [], waitlist });
+    expect(n.map((x) => x.id)).toEqual([`place_free:1:${iso(NOW - 10 * 60_000)}`]);
+    expect(n[0]).toMatchObject({ kind: "place_free", className: "Pilates", branchName: "Downtown", href: "/" });
+    // a place freeing up again later is a new notification (new id)
+    const again = buildNotifications({ now: NOW, bookings: [], invites: [], clubs: [], waitlist: [sub({ entry_id: 1, notified_at: iso(NOW - 60_000) })] });
+    expect(again[0].id).not.toBe(n[0].id);
   });
 });

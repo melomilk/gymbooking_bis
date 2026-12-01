@@ -19,7 +19,7 @@ function BellIcon() {
 }
 
 const ICON: Record<Notif["kind"], string> = {
-  class_soon: "⏰", friend_in_club: "👋", club_quiet: "🟢", buddy_invite: "✉️", new_friend: "🤝",
+  class_soon: "⏰", friend_in_club: "👋", club_quiet: "🟢", buddy_invite: "✉️", new_friend: "🤝", place_free: "🔔",
 };
 
 export default function NotificationBell() {
@@ -34,15 +34,16 @@ export default function NotificationBell() {
 
   const load = useCallback(async () => {
     if (!me) return;
-    const [bookings, invites, branches] = await Promise.all([
+    const [bookings, invites, branches, waitlist] = await Promise.all([
       api.myBookings(me.member_id).catch(() => []),
       api.myBuddyInvites().catch(() => []),
       api.listBranches().catch(() => []),
+      api.myWaitlist().catch(() => []),
     ]);
     const clubs = await Promise.all(branches.map(async (branch) => ({ branch, club: await api.clubNow(branch.branch_id).catch(() => null) })));
     const ts = Date.now();
     setNow(ts);
-    setItems(buildNotifications({ now: ts, bookings, invites, clubs }));
+    setItems(buildNotifications({ now: ts, bookings, invites, clubs, waitlist }));
   }, [me]);
 
   useEffect(() => {
@@ -86,6 +87,7 @@ export default function NotificationBell() {
       case "club_quiet": return t("notif_club_quiet", { branch: n.branchName, present: n.present, capacity: n.capacity });
       case "buddy_invite": return t("notif_buddy_invite", { name: n.name, class: n.className, day: fmtDayShort(n.startTime, lang), time: fmtTime(n.startTime) });
       case "new_friend": return t("notif_new_friend", { name: n.name, class: n.className });
+      case "place_free": return t("notif_place_free", { class: n.className, day: fmtDayShort(n.startTime, lang), time: fmtTime(n.startTime), branch: n.branchName });
     }
   };
 
