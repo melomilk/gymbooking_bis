@@ -18,6 +18,7 @@ Automated tests for the application's business logic (the "backend" of this proj
 | 4. Membership renewal added (+ TC-37…TC-38), whole suite | 58 | 58 | 0 |
 | 5. Admin analytics & CSV export (+ TC-46…TC-48), whole suite | 68 | 68 | 0 |
 | 5. "Going with a friend" added (+ TC-39…TC-45), whole suite | 65 | 65 | 0 |
+| 7. Membership freeze added (+ TC-53…TC-55), whole suite | 75 | 75 | 0 |
 
 ## 3. Test cases
 
@@ -129,3 +130,13 @@ Pure logic in `src/lib/notifications.ts`; the bell UI (`src/components/Notificat
 | TC-50 | Friend in club | One accepted and one declined invitation; both people are in the club | Only the accepted friend gives `friend_in_club` | PASS |
 | TC-51 | Few people | Home branch (latest booking) has low load at 12:00; then medium load; then 23:00; then no bookings | `club_quiet` once per day id at 12:00 with low load; nothing in the other cases | PASS |
 | TC-52 | Invitations | Accepted 1 day ago, accepted 8 days ago, open received invite, received invite whose hold ended; 30 classes soon | `buddy_invite` then `new_friend` (newest first); old/expired skipped; list capped at 20 | PASS |
+
+### Membership freeze (run 7)
+
+| ID | Area | Steps | Expected result | Result |
+|---|---|---|---|---|
+| TC-53 | Freeze | Member freezes 7 days from today, books a class inside and after the period, then unfreezes | `membership_frozen_ok`, expiry + 7 days; class inside → `membership_frozen`, after → `booked`; unfreeze on the first day gives all 7 days back (`used_days = 0`), second unfreeze → `not_frozen` | PASS |
+| TC-54 | Freeze guards | Logged out, Admin, 10 days, start yesterday / in 15 days, booking inside the period, second freeze, end early after 3 days, then 30 more days; expiry soon / expired / suspended | `not_signed_in`, `staff_cannot_freeze`, `invalid_freeze_days`, `invalid_freeze_start`, `freeze_has_bookings` (`count = 1`), `already_frozen`; early end gives 11 of 14 days back, `used_days = 3`, then `freeze_limit_reached` (`days_left = 27`); `freeze_after_expiry`, `membership_expired`, `membership_suspended` | PASS |
+| TC-55 | Waitlist & club entry | Member waits for a full class, freezes; tries to rejoin; front desk marks arrival; planned freeze from tomorrow | Waitlist entry becomes `Left`, rejoin → `membership_frozen`, arrival → `visit_membership_frozen`; with a planned freeze arrival today → `visit_started` | PASS |
+
+SQL (`migration_membership_freeze.sql`) was applied to PostgreSQL 16 (stub of the Supabase `auth` schema) on top of the old `schema.sql` and all migrations, twice (idempotent), and the new `schema.sql` was installed from scratch. Checked by a scenario script: all codes above; `book_session` / `join_waitlist` on a frozen day fail with `membership_frozen`, `visit_enter` with `visit_membership_frozen`; another member's cancellation still promotes the waitlist without error (the frozen member was moved to `Left`); `anon` can't call `my_freeze()`, nobody can read `membership_freezes` directly. RLS and grants in a real Supabase project were not executed.

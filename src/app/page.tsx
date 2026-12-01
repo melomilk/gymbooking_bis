@@ -6,7 +6,7 @@ import { useAuth, useT } from "@/components/Providers";
 import Toast, { type ToastMsg } from "@/components/Toast";
 import Modal from "@/components/Modal";
 import { dayKey, fmtDate, fmtDayLong, fmtDayShort, fmtTime, FREE_CANCEL_MS } from "@/lib/format";
-import { WAITLIST_CLOSES_MS, type Branch, type BuddyInvite, type SessionRow, type TrainerRating, type WaitlistEntry } from "@/lib/types";
+import { WAITLIST_CLOSES_MS, type Branch, type BuddyInvite, type MembershipFreeze, type SessionRow, type TrainerRating, type WaitlistEntry } from "@/lib/types";
 import { Stars } from "@/components/Rewards";
 import { useSessionState } from "@/lib/useSessionState";
 import { ClubNowWidget } from "@/components/ClubNow";
@@ -38,6 +38,8 @@ export default function SchedulePage() {
   // "going with a friend": my confirmed booking per class (for "+ friend") and open invitations to me
   const [myBookingOf, setMyBookingOf] = useState<Map<number, number>>(new Map());
   const [invitesToMe, setInvitesToMe] = useState<BuddyInvite[]>([]);
+  // membership freeze: current or planned (null without migration_membership_freeze.sql)
+  const [freeze, setFreeze] = useState<MembershipFreeze | null>(null);
 
   useEffect(() => {
     if (me?.role !== "Member") { setAppPending(false); return; }
@@ -58,6 +60,7 @@ export default function SchedulePage() {
     setRatings(new Map(rt.map((r) => [r.trainer_id, r])));
     setQueueCounts(qc);
     setMyQueue(new Map(mq.filter((e) => e.status === "Waiting").map((e) => [e.session_id, e])));
+    setFreeze(me ? (await api.myFreeze().catch(() => null))?.current ?? null : null);
     return { s, bookedSet };
   }, [me]);
 
@@ -126,6 +129,8 @@ export default function SchedulePage() {
   }
 
   const blocked = me && me.effective_status !== "Active";
+  // classes on frozen days can't be booked (the database refuses them too)
+  const frozenDay = (s: SessionRow) => !!freeze && freeze.start_date <= dayKey(s.start_time) && dayKey(s.start_time) <= freeze.end_date;
   // staff accounts (Admin, Receptionist) run the gym; they don't book classes
   const staff = me?.role === "Admin" || me?.role === "Receptionist";
 
@@ -140,6 +145,14 @@ export default function SchedulePage() {
         <div className="notice bad">
           {t("membership_blocked", { status: t(`st_${me.effective_status}`) })}
           {me.effective_status === "Expired" && ` (${fmtDate(me.membership_expiry, lang)})`}
+        </div>
+      )}
+      {freeze && !blocked && (
+        <div className="notice freeze-notice">
+          ❄ {freeze.active
+            ? t("freeze_home_active", { date: fmtDate(freeze.end_date, lang) })
+            : t("freeze_home_planned", { from: fmtDate(freeze.start_date, lang), to: fmtDate(freeze.end_date, lang) })}{" "}
+          <Link href="/profile#membership-freeze">{t("freeze_home_link")}</Link>
         </div>
       )}
       {!me && !authLoading && <div className="notice"><Link href="/login">{t("notice_login_to_book")}</Link></div>}
@@ -200,6 +213,8 @@ export default function SchedulePage() {
                       <button className="btn done" disabled>{t("booked_mark")}</button>
                     ) : !me ? (
                       <Link className="btn" href="/login">{t("login_to_book_btn")}</Link>
+                    ) : frozenDay(s) ? (
+                      <button className="btn ghost frozen-btn" disabled title={t("code_membership_frozen")}>❄ {t("frozen_mark")}</button>
                     ) : myQueue.has(s.session_id) ? (
                       <button className="btn ghost waiting" onClick={() => setLeaving(s)}>{t("wl_position", { n: myQueue.get(s.session_id)!.position ?? 0 })}</button>
                     ) : (

@@ -309,3 +309,17 @@ Certificates live in the private Storage bucket `trainer-certificates` (5 MB, PD
   `visit_enter(member, branch)` (closes a forgotten visit older than 3 h; refuses suspended / expired memberships and
   staff accounts), `visit_leave(visit)`.
 - `club_visits` has RLS on and no grants: it is read and written only through these functions.
+
+## Membership freeze (`migration_membership_freeze.sql`)
+
+- `membership_freezes` — `member_id` (FK → `members`, cascade), `start_date`, `end_date` (inclusive),
+  `created_at`, `ended_early_at`. One member has many freezes (1:N). RLS on and no grants: read and written
+  only through the functions below.
+- `is_frozen_on(member, day)`: internal helper.
+- `freeze_membership(start, days)`, `unfreeze_membership()`, `my_freeze()`: own membership only
+  (`auth.uid()`); they move `members.membership_expiry` forward / back by the frozen days.
+- Guards as triggers, so the existing functions are not rewritten: `trg_freeze_guard_booking` (bookings that
+  become `Confirmed` on a frozen day, when the member books themself; the waitlist promotion run by someone
+  else's cancellation is never broken), `trg_freeze_guard_waitlist` (joining a queue), `trg_freeze_guard_visit`
+  (front desk entry). They raise `membership_frozen` / `visit_membership_frozen`; `dbErrorCode()` turns the
+  message into the result code.

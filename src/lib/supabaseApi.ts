@@ -2,7 +2,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type {
   AdminAnalytics, Api, AttendanceRow, BookingRow, CertificateFile, Entity, Leaderboard, MyReview, PointsEntry, PointsSummary, Redemption,
   ResetRequest, Result, Review, Reward, Row, SessionRow, TrainerApplication, TrainerRating, WaitlistEntry,
-  ClassTypeOption, RoomOption, SessionRequest, ClubNow, ClubVisit, MemberLookup, PublicProfile, BuddyInvite,
+  ClassTypeOption, RoomOption, SessionRequest, ClubNow, ClubVisit, MemberLookup, PublicProfile, BuddyInvite, FreezeInfo,
 } from "./types";
 import { CERT_MAX_BYTES, CERT_MAX_FILES, CERT_TYPES, ENTITY_ID, EXCUSE_DOC_MAX_BYTES, EXCUSE_DOC_TYPES } from "./types";
 import { checkExcuse, checkTrainerApplication, cleanQuery, MIN_PASSWORD, normalizePhone, phoneToAuthEmail, validName } from "./validate";
@@ -21,7 +21,8 @@ function sb(): SupabaseClient {
 /** Postgres / PostgREST error -> translatable code */
 export function dbErrorCode(e: { code?: string; message?: string } | null): string {
   const m = e?.message ?? "";
-  for (const c of ["capacity_exceeds_room", "capacity_below_bookings", "cannot_demote_self", "cannot_change_login",
+  // "visit_membership_frozen" before "membership_frozen": the second is part of the first
+  for (const c of ["visit_membership_frozen", "membership_frozen", "capacity_exceeds_room", "capacity_below_bookings", "cannot_demote_self", "cannot_change_login",
     "session_has_bookings", "session_is_cancelled"]) {
     if (m.includes(c)) return c;
   }
@@ -201,6 +202,14 @@ export const supabaseApi: Api = {
   book: (sessionId) => rpc("book_session", { p_session_id: sessionId }),
   cancel: (bookingId, acceptFee = false) => rpc("cancel_booking", { p_booking_id: bookingId, p_accept_fee: acceptFee }),
   renewMembership: (months) => rpc("renew_membership", { p_months: months }),
+
+  async myFreeze() {
+    const { data, error } = await sb().rpc("my_freeze");
+    if (error || !data) return null; // logged out, or migration_membership_freeze.sql is not applied yet
+    return data as FreezeInfo;
+  },
+  freezeMembership: (startDate, days) => rpc("freeze_membership", { p_start: startDate, p_days: days }),
+  unfreezeMembership: () => rpc("unfreeze_membership", {}),
 
   async trainerRoster() {
     await markNoShows();

@@ -257,7 +257,7 @@ never happened and the attendance report would be wrong.
 | `setProfilePublic(isPublic)` | `Result` | Codes: `profile_public_on`, `profile_public_off`, `not_signed_in`. |
 | `staffFindMembers(q)` | `MemberLookup[]` | Front desk: members / trainers by name or phone (max 10), with `in_club_branch_id`. |
 | `clubVisitsNow(branchId)` | `ClubVisit[]` | Front desk: open visits in the branch, newest first. |
-| `visitEnter(memberId, branchId)` | `Result` | Front desk marks "arrived". Codes: `visit_started`, `already_in_club`, `member_not_found`, `branch_not_found`, `visit_membership_expired`, `visit_membership_suspended`, `staff_only`. |
+| `visitEnter(memberId, branchId)` | `Result` | Front desk marks "arrived". Codes: `visit_started`, `already_in_club`, `member_not_found`, `branch_not_found`, `visit_membership_expired`, `visit_membership_suspended`, `visit_membership_frozen`, `staff_only`. |
 | `visitLeave(visitId)` | `Result` | Front desk marks "left". Codes: `visit_ended`, `visit_not_open`, `staff_only`. |
 
 A visit without "left" counts as finished 3 hours after arrival (`VISIT_MAX_MS`). The load thresholds
@@ -277,3 +277,16 @@ A held place counts in `spots_taken` and in every capacity check (booking, waitl
 hold ends (declined, withdrawn, expired, inviter cancelled) the waitlist gets the place.
 When both bookings become `Attended` (NFC check-in, or the front desk when the reader fails),
 both members get `+15` points with reason `buddy_bonus`, once.
+
+## Membership freeze (`migration_membership_freeze.sql`)
+
+| Method | Returns | Description |
+|---|---|---|
+| `myFreeze()` | `FreezeInfo \| null` | `{ current, used_days, max_days }`: the current or planned freeze (`active` = already started) and the frozen days of this year. `null` when logged out or without the migration (the profile then hides the freeze bar). |
+| `freezeMembership(startDate, days)` | `Result` | Freezes from `startDate` (today … +14 days, not after the expiry) for 7, 14 or 30 days; `membership_expiry` moves forward by `days`. Codes: `membership_frozen_ok` (+ `start_date`, `end_date`, `membership_expiry`), `invalid_freeze_days`, `invalid_freeze_start`, `freeze_after_expiry`, `already_frozen`, `freeze_limit_reached` (+ `days_left`), `freeze_has_bookings` (+ `count`), `membership_expired`, `membership_suspended`, `staff_cannot_freeze`, `not_signed_in`. |
+| `unfreezeMembership()` | `Result` | Ends the freeze early (days from today on come back) or cancels a planned one (all days come back). Codes: `membership_unfrozen` (+ `membership_expiry`), `not_frozen`, `not_signed_in`. |
+
+Rules: at most 30 frozen days per calendar year (`FREEZE_MAX_DAYS_PER_YEAR`), one freeze at a time.
+Bookings inside the period must be cancelled first; waitlist entries inside it become `Left`.
+On a frozen day `book`, `joinWaitlist` and `acceptBuddyInvite` return `membership_frozen`,
+and `visitEnter` returns `visit_membership_frozen`.
