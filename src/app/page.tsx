@@ -6,7 +6,7 @@ import { useAuth, useT } from "@/components/Providers";
 import Toast, { type ToastMsg } from "@/components/Toast";
 import Modal from "@/components/Modal";
 import { dayKey, fmtDate, fmtDayLong, fmtDayShort, fmtTime, FREE_CANCEL_MS } from "@/lib/format";
-import { WAITLIST_CLOSES_MS, type Branch, type BuddyInvite, type MembershipFreeze, type SessionRow, type TrainerRating, type WaitlistEntry } from "@/lib/types";
+import { type Branch, type BuddyInvite, type MembershipFreeze, type SessionRow, type TrainerRating, type WaitlistEntry } from "@/lib/types";
 import { Stars } from "@/components/Rewards";
 import { useSessionState } from "@/lib/useSessionState";
 import { ClubNowWidget } from "@/components/ClubNow";
@@ -64,13 +64,14 @@ export default function SchedulePage() {
     return { s, bookedSet };
   }, [me]);
 
-  // Waitlist: a full class; if a place frees up, the first in the queue is booked automatically
+  // "Tell me when a place is free": subscribe to a full class. When someone cancels,
+  // every subscriber gets a notification in the bell and books it themselves (nobody is booked automatically).
   async function joinQueue(session: SessionRow) {
     setBusy(session.session_id);
     const r = await api.joinWaitlist(session.session_id);
     setBusy(null);
     setAlt(null);
-    setToast({ ok: r.ok, text: r.ok ? t("wl_joined", { n: r.position ?? 1 }) : tr(r) });
+    setToast({ ok: r.ok, text: r.ok ? t("wl_joined") : tr(r) });
     load();
   }
 
@@ -81,7 +82,8 @@ export default function SchedulePage() {
     load();
   }
 
-  const queueOpen = (s: SessionRow) => new Date(s.start_time).getTime() - Date.now() >= WAITLIST_CLOSES_MS;
+  // a subscription is possible until the class starts
+  const queueOpen = (s: SessionRow) => new Date(s.start_time).getTime() > Date.now();
 
   useEffect(() => { if (!authLoading) load(); }, [authLoading, load]);
 
@@ -215,15 +217,22 @@ export default function SchedulePage() {
                       <Link className="btn" href="/login">{t("login_to_book_btn")}</Link>
                     ) : frozenDay(s) ? (
                       <button className="btn ghost frozen-btn" disabled title={t("code_membership_frozen")}>❄ {t("frozen_mark")}</button>
-                    ) : myQueue.has(s.session_id) ? (
-                      <button className="btn ghost waiting" onClick={() => setLeaving(s)}>{t("wl_position", { n: myQueue.get(s.session_id)!.position ?? 0 })}</button>
+                    ) : myQueue.has(s.session_id) && full ? (
+                      <button className="btn ghost waiting" onClick={() => setLeaving(s)}>🔔 {t("wl_subscribed")}</button>
+                    ) : full && !blocked && !staff && queueOpen(s) ? (
+                      // instead of "Book": subscribe and get a notification when a place frees up
+                      <button className="btn ghost" disabled={busy === s.session_id} onClick={() => joinQueue(s)}>
+                        {busy === s.session_id ? t("booking_in_progress") : `🔔 ${t("wl_join")}`}
+                      </button>
                     ) : (
                       // a full class stays clickable: the system rejects it and offers alternatives (FR-01, FR-03)
                       <button className={`btn ${full ? "ghost" : ""}`} disabled={!!blocked || staff || busy === s.session_id} onClick={() => requestBook(s)}>
-                        {busy === s.session_id ? t("booking_in_progress") : full ? (queueOpen(s) ? t("full_queue") : t("full")) : t("book")}
+                        {busy === s.session_id ? t("booking_in_progress") : full ? t("full") : t("book")}
                       </button>
                     )}
                   </div>
+                  {/* subscribed and a place is free now: book it before someone else does */}
+                  {myQueue.has(s.session_id) && !full && !mine && <div className="small good-text">🔔 {t("wl_place_free_now")}</div>}
                   {/* "going with a friend": hold a place for a friend in a class I booked */}
                   {mine && myBookingOf.has(s.session_id) && !full && (
                     <Link className="small link-like buddy-card-link" href={`/profile?invite=${myBookingOf.get(s.session_id)}`}>👥 {t("buddy_card_link")}</Link>
@@ -282,7 +291,7 @@ export default function SchedulePage() {
           <button className="btn ghost" onClick={() => setLeaving(null)}>{t("wl_stay")}</button>
           <button className="btn danger" onClick={() => leaveQueue(leaving)}>{t("wl_leave")}</button>
         </>}>
-          <p>{t("wl_leave_body", { n: myQueue.get(leaving.session_id)?.position ?? 0 })}</p>
+          <p>{t("wl_leave_body")}</p>
           <p className="small muted">{leaving.class_name} · {fmtDayShort(leaving.start_time, lang)}, {fmtTime(leaving.start_time)}</p>
         </Modal>
       )}

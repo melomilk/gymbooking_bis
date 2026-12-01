@@ -244,12 +244,13 @@ export default function ProfilePage() {
                 <div>
                   <b>{e.class_name}</b> <span className="muted">· {t("with_trainer", { name: e.trainer_name })}</span>
                   <div className="small muted">{fmtDayShort(e.start_time, lang)} · {fmtTime(e.start_time)}–{fmtTime(e.end_time)} · {e.branch_name}, {e.room_name}</div>
-                  {e.status === "Promoted" && e.promoted_auto && <div className="small good-text">{t("wl_promoted_note")}</div>}
+                  {e.status === "Promoted" && <div className="small good-text">{t("wl_promoted_note")}</div>}
+                  {e.status === "Waiting" && e.notified_at && <Link className="small good-text" href="/">🔔 {t("wl_place_free_now")}</Link>}
                   {e.status === "Expired" && e.status_reason && <div className="small muted">{t(`wl_reason_${e.status_reason}` as Key)}</div>}
                 </div>
                 <div className="right">
                   <span className={`pill wl-${e.status.toLowerCase()}`}>
-                    {e.status === "Waiting" ? t("wl_position", { n: e.position ?? 0 }) : t(`wl_${e.status}` as Key)}
+                    {t(`wl_${e.status}` as Key)}
                   </span>
                   {e.status === "Waiting" && <button className="btn ghost" onClick={() => leaveQueue(e)}>{t("wl_leave")}</button>}
                 </div>

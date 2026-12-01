@@ -19,6 +19,7 @@ Automated tests for the application's business logic (the "backend" of this proj
 | 5. Admin analytics & CSV export (+ TC-46…TC-48), whole suite | 68 | 68 | 0 |
 | 5. "Going with a friend" added (+ TC-39…TC-45), whole suite | 65 | 65 | 0 |
 | 7. Membership freeze added (+ TC-53…TC-55), whole suite | 75 | 75 | 0 |
+| 8. QA fixes: class requests (+ TC-S5, TC-S6), "tell me when a place is free" (TC-W1…W5, TC-42 rewritten, + TC-56), whole suite | 80 | 80 | 0 |
 
 ## 3. Test cases
 
@@ -140,3 +141,22 @@ Pure logic in `src/lib/notifications.ts`; the bell UI (`src/components/Notificat
 | TC-55 | Waitlist & club entry | Member waits for a full class, freezes; tries to rejoin; front desk marks arrival; planned freeze from tomorrow | Waitlist entry becomes `Left`, rejoin → `membership_frozen`, arrival → `visit_membership_frozen`; with a planned freeze arrival today → `visit_started` | PASS |
 
 SQL (`migration_membership_freeze.sql`) was applied to PostgreSQL 16 (stub of the Supabase `auth` schema) on top of the old `schema.sql` and all migrations, twice (idempotent), and the new `schema.sql` was installed from scratch. Checked by a scenario script: all codes above; `book_session` / `join_waitlist` on a frozen day fail with `membership_frozen`, `visit_enter` with `visit_membership_frozen`; another member's cancellation still promotes the waitlist without error (the frozen member was moved to `Left`); `anon` can't call `my_freeze()`, nobody can read `membership_freezes` directly. RLS and grants in a real Supabase project were not executed.
+
+### QA fixes (run 8)
+
+Changed requirements after manual QA; the old tests were rewritten for the new rules, not weakened.
+
+| ID | Area | Steps | Expected result | Result |
+|---|---|---|---|---|
+| TC-S2 (changed) | Class requests | Request 30 min and 5 h ahead; two requests of one trainer at the same time | `request_too_soon` for both; the overlapping request is `request_sent` (was `request_overlap`) | PASS |
+| TC-S5 | Class requests | Request 7 h ahead; two overlapping requests, admin approves both | not `request_too_soon`; first `request_approved`, second `trainer_overlap` | PASS |
+| TC-S6 | Re-review | Reject, reject again with a new reason, approve; then try to review the approved one and a withdrawn one | `request_rejected` ×2 (new reason stored), `request_approved` (class created, reason cleared), then `request_not_pending` ×2 | PASS |
+| TC-W1 (rewritten) | Place free | A books (cap 1) and can't subscribe; B subscribes twice; A cancels | `already_booked`; `waitlist_joined` then `already_waiting`; B is NOT booked, `notified_at` set; B books → `booked`, entry `Promoted` | PASS |
+| TC-W2 (rewritten) | Place free | Subscribe 2 h before the start; after the start | `waitlist_joined` (no 3-hour cut-off); `class_started` | PASS |
+| TC-W3 (rewritten) | Place free | Admin raises capacity; admin cancels another class | Subscribers notified; on cancel → `Expired`, `session_cancelled`, no `notified_at` | PASS |
+| TC-W4 | Place free | 1 place, subscribers B and C; B books first | B `booked`; C was notified but gets `class_full`; `spots_taken` = 1 | PASS |
+| TC-W5 | Place free | B unsubscribes (twice), then a place frees up | `waitlist_left`, `not_waiting`; entry `Left`, no `notified_at` | PASS |
+| TC-42 (rewritten) | Going with a friend | Hold ends after 2 h, C subscribed | C notified (not booked), books → `booked` | PASS |
+| TC-56 | Bell | Subscriptions: notified, not notified, left, expired, booked, started | Only the active notified one gives `place_free`; a new `notified_at` gives a new id | PASS |
+
+SQL (`migration_trainer_requests_fix.sql`, `migration_free_place_notify.sql`) was applied to PostgreSQL 16 (stub of the Supabase `auth` schema) on top of all earlier migrations, twice. Scenario script: 5 h → `request_too_soon`, 7 h → `request_sent`; overlapping requests sent, second approval `trainer_overlap`; reject → reject → approve works, approved stays final; A books, B and C subscribe, B twice → `already_waiting`; A cancels → B and C notified, 0 bookings created; B books → `booked` / `Promoted`; C → `class_full`; cancelled class → `Expired`, not notified. The "Manual check-in" button now appears without a reload (UI, not covered by tests).

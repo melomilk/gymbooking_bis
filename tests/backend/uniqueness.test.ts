@@ -140,17 +140,19 @@ describe("Rewards", () => {
 });
 
 describe("Waitlist", () => {
-  it("TC-W1 full class: join the queue; when a place frees up the first in line is booked", async () => {
+  // "Tell me when a place is free" (QA): the waitlist table holds subscriptions; nobody is booked automatically.
+  it("TC-W1 full class: subscribe; a place frees up -> every subscriber is notified, nobody is booked", async () => {
     const s = await adminCreateSession(2 * 24 * H, { capacity: 1 });
     await registerMember("+77015550201");
     expect((await api.joinWaitlist(s.session_id)).code).toBe("has_free_places");
     await api.book(s.session_id);
+    expect((await api.joinWaitlist(s.session_id)).code).toBe("already_booked"); // A is booked: no subscription
     await api.logout();
     await registerMember("+77015550202");
-    const j = await api.joinWaitlist(s.session_id);
-    expect(j).toMatchObject({ ok: true, code: "waitlist_joined", position: 1 });
-    expect((await api.joinWaitlist(s.session_id)).code).toBe("already_waiting");
+    expect(await api.joinWaitlist(s.session_id)).toMatchObject({ ok: true, code: "waitlist_joined" });
+    expect((await api.joinWaitlist(s.session_id)).code).toBe("already_waiting");   // double click: one subscription
     expect((await api.waitlistCounts())[s.session_id]).toBe(1);
+    expect((await api.myWaitlist())[0]).toMatchObject({ status: "Waiting", notified_at: null });
 
     await api.login("+77015550201", "secret123");
     const me1 = (await api.getMe())!;
@@ -158,20 +160,29 @@ describe("Waitlist", () => {
 
     await api.login("+77015550202", "secret123");
     const me2 = (await api.getMe())!;
-    expect((await api.myBookings(me2.member_id))[0].booking_status).toBe("Confirmed");
-    expect((await api.myWaitlist())[0]).toMatchObject({ status: "Promoted", promoted_auto: true });
+    expect((await api.myBookings(me2.member_id)).some((b) => b.session_id === s.session_id)).toBe(false); // not booked
+    const w = (await api.myWaitlist())[0];
+    expect(w.status).toBe("Waiting");
+    expect(w.notified_at).not.toBeNull();
+    expect(await api.book(s.session_id)).toMatchObject({ ok: true, code: "booked" });
+    expect((await api.myWaitlist())[0].status).toBe("Promoted");
   });
 
-  it("TC-W2 the queue closes 3 hours before the start", async () => {
+  it("TC-W2 subscription is open until the start (no 3-hour cut-off); a started class is closed", async () => {
     const s = await adminCreateSession(2 * H, { capacity: 1 });
     await registerMember("+77015550203");
     await api.book(s.session_id);
     await api.logout();
     await registerMember("+77015550204");
-    expect((await api.joinWaitlist(s.session_id)).code).toBe("waitlist_closed");
+    expect((await api.joinWaitlist(s.session_id)).code).toBe("waitlist_joined");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * H + 60_000);
+    await api.logout();
+    await registerMember("+77015550208");
+    expect((await api.joinWaitlist(s.session_id)).code).toBe("class_started");
   });
 
-  it("TC-W3 the admin raises capacity -> the queue is booked; cancels the class -> the queue expires", async () => {
+  it("TC-W3 the admin raises capacity -> subscribers notified; cancels the class -> subscriptions expire, no notice", async () => {
     const s = await adminCreateSession(2 * 24 * H, { capacity: 1 });
     await registerMember("+77015550205"); await api.book(s.session_id); await api.logout();
     await registerMember("+77015550206"); await api.joinWaitlist(s.session_id); await api.logout();
@@ -179,11 +190,48 @@ describe("Waitlist", () => {
     await loginAdmin();
     const row = (await api.adminList("class_sessions")).find((r) => r.session_id === s.session_id)!;
     expect((await api.adminUpdate("class_sessions", s.session_id, { ...row, capacity: 2 })).ok).toBe(true);
-    expect((await api.cancelSession(s.session_id)).ok).toBe(true);
     await api.login("+77015550206", "secret123");
-    expect((await api.myWaitlist())[0].status).toBe("Promoted");
+    expect((await api.myWaitlist())[0]).toMatchObject({ status: "Waiting" });
+    expect((await api.myWaitlist())[0].notified_at).not.toBeNull();
+
+    const s2 = await adminCreateSession(3 * 24 * H, { capacity: 1, roomId: 1, trainerId: 2 });
+    await api.login("+77015550205", "secret123"); await api.book(s2.session_id);
+    await api.login("+77015550207", "secret123"); await api.joinWaitlist(s2.session_id);
+    await loginAdmin();
+    expect((await api.cancelSession(s2.session_id)).ok).toBe(true);
     await api.login("+77015550207", "secret123");
-    expect((await api.myWaitlist())[0]).toMatchObject({ status: "Expired", status_reason: "session_cancelled" });
+    const e = (await api.myWaitlist()).find((x) => x.session_id === s2.session_id)!;
+    expect(e).toMatchObject({ status: "Expired", status_reason: "session_cancelled", notified_at: null });
+  });
+
+  it("TC-W4 one place, two subscribers: the first to book gets it, the second gets class_full", async () => {
+    const s = await adminCreateSession(2 * 24 * H, { capacity: 1 });
+    await registerMember("+77015550211"); await api.book(s.session_id); await api.logout();
+    await registerMember("+77015550212"); await api.joinWaitlist(s.session_id); await api.logout();
+    await registerMember("+77015550213"); await api.joinWaitlist(s.session_id); await api.logout();
+    await api.login("+77015550211", "secret123");
+    const a = (await api.getMe())!;
+    await api.cancel((await api.myBookings(a.member_id))[0].booking_id);
+    await api.login("+77015550212", "secret123");
+    expect((await api.book(s.session_id)).code).toBe("booked");
+    await api.login("+77015550213", "secret123");
+    expect((await api.myWaitlist())[0].notified_at).not.toBeNull(); // C was notified too
+    expect((await api.book(s.session_id)).code).toBe("class_full");
+    expect((await api.listSessions()).find((x) => x.session_id === s.session_id)!.spots_taken).toBe(1);
+  });
+
+  it("TC-W5 unsubscribed -> no notification", async () => {
+    const s = await adminCreateSession(2 * 24 * H, { capacity: 1 });
+    await registerMember("+77015550214"); await api.book(s.session_id); await api.logout();
+    await registerMember("+77015550215");
+    await api.joinWaitlist(s.session_id);
+    expect((await api.leaveWaitlist(s.session_id)).code).toBe("waitlist_left");
+    expect((await api.leaveWaitlist(s.session_id)).code).toBe("not_waiting");
+    await api.login("+77015550214", "secret123");
+    const a = (await api.getMe())!;
+    await api.cancel((await api.myBookings(a.member_id))[0].booking_id);
+    await api.login("+77015550215", "secret123");
+    expect((await api.myWaitlist())[0]).toMatchObject({ status: "Left", notified_at: null });
   });
 });
 

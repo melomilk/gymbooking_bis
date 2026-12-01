@@ -25,8 +25,8 @@ Members register with a phone number, browse the schedule and book a place. The 
 **What makes PulseGym different**
 - **Pulse points** only for real visits (NFC check-in or front desk), never for just booking: +10 per class, +20 for every 4 weeks in a row, +5 for a review, −5 for a no-show (given back if excused). Levels, 8 badges and a monthly leaderboard (first name + initial only).
 - **Rewards for points**: a free visit, a late-cancel pass (used automatically), extra membership days (applied at once) and gym merch. Each exchange gets a code like `PG-7K3Q2A`; the front desk hands out the prize. The admin edits the catalog.
-- **Waitlist**: join the queue of a full class; when a place frees up, the first person is booked automatically. The queue closes 3 hours before the start, so nobody is booked into a class they can't cancel for free.
-- **Going with a friend**: when booked for a class, invite a friend by phone number. One place is held for the friend for 2 hours (never past the start); they accept or decline in My Profile (a new person can sign up with that number first). If nobody answers, the place is released by itself and the waitlist gets it. When both are checked in, each gets +15 Pulse points.
+- **Tell me when a place is free**: on a full class, press "Notify me when a place frees up". When someone cancels (or the admin adds places), every subscriber gets a notification in the bell and books the place themselves; whoever books first gets it, nobody is booked automatically. Possible until the class starts; unsubscribe any time.
+- **Going with a friend**: when booked for a class, invite a friend by phone number. One place is held for the friend for 2 hours (never past the start); they accept or decline in My Profile (a new person can sign up with that number first). If nobody answers, the place is released by itself and the subscribers of that class are notified. When both are checked in, each gets +15 Pulse points.
 - **Trainer class requests**: a trainer proposes a class (type, room, date and time, capacity, a note); the end time follows from the class duration. The admin approves it and it appears in the schedule at once, or rejects it with a reason. The room and the trainer are checked for conflicts when the request is sent and again on approval.
 - **Verified reviews**: only members who attended (status Attended) can rate a class, 1–5 stars, within 14 days. Trainers see reviews without names; the schedule shows each trainer's rating.
 - **Right now in the club**: the front desk marks when a member arrives and leaves (tab "In the club"). The home page shows the club load per branch (low / medium / high, from the branch's comfortable capacity: under 40 %, under 75 %, 75 % and more) and the members who switched on **Public profile** in My Profile. Clicking a person opens their profile: visits, classes attended, favourite class. Private members are only counted; logged-out visitors see the load but no names. A visit without "left" ends by itself after 3 hours.
@@ -159,12 +159,14 @@ supabase/
   migration_excuse_no_show.sql  Excuse a no-show for a valid reason (PDF medical note for illness), fee returned
   migration_application_edit.sql  Applicant can correct a trainer application while it is still under review
   migration_points_rewards.sql  Pulse points, rewards catalog, redemptions, late-cancel pass
-  migration_waitlist.sql  Waitlist with automatic booking when a place frees up
+  migration_waitlist.sql  Waitlist table and triggers (behaviour replaced by migration_free_place_notify.sql)
   migration_reviews.sql   Reviews of attended classes, trainer ratings (after points_rewards)
   migration_session_requests.sql  Trainers propose classes, the admin approves them into the schedule
   migration_club_presence.sql  Club visits (arrived / left), club load, public profiles
   migration_buddy_invite.sql  "Going with a friend": held places for invited friends, +15 bonus (after points_rewards and waitlist)
   migration_buddy_invite_rollback.sql  Undo of the above (restores the previous functions)
+  migration_trainer_requests_fix.sql  Class requests: 6 hours ahead, overlapping requests allowed, rejected ones can be reviewed again
+  migration_free_place_notify.sql  "Tell me when a place is free" instead of automatic booking from the waitlist
 ```
 
 ---
@@ -190,7 +192,8 @@ Without environment variables, the app runs in **demo mode**: data is kept in th
    `supabase/migration_waitlist.sql` and `supabase/migration_reviews.sql` (in this order), then
    `supabase/migration_session_requests.sql`, `supabase/migration_club_presence.sql`,
    `supabase/migration_membership_renewal.sql`, `supabase/migration_buddy_invite.sql`,
-   `supabase/migration_admin_analytics.sql` and `supabase/migration_membership_freeze.sql` (last).
+   `supabase/migration_admin_analytics.sql`, `supabase/migration_membership_freeze.sql`,
+   `supabase/migration_trainer_requests_fix.sql` and `supabase/migration_free_place_notify.sql` (last).
 2. Create `.env.local` (see `.env.example`):
 
    ```

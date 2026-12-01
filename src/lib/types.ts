@@ -202,20 +202,23 @@ export type PointsEntry = {
 export type LeaderboardRow = { place: number; name: string; points: number; is_me: boolean };
 export type Leaderboard = { top: LeaderboardRow[]; me: { place: number; points: number } | null };
 
-// ---------- waitlist (migration_waitlist.sql) ----------
-/** The queue closes this long before the start (same as the free-cancellation window). */
-export const WAITLIST_CLOSES_MS = 3 * 3600_000;
+// ---------- "tell me when a place is free" (migration_waitlist.sql + migration_free_place_notify.sql) ----------
+// The `waitlist` table now holds subscriptions to a full class: when a place frees up,
+// subscribers are notified (notified_at) and book it themselves; nobody is booked automatically.
+/** at most this many active subscriptions per member */
 export const WAITLIST_MAX = 5;
 export type WaitlistStatus = "Waiting" | "Promoted" | "Left" | "Expired";
 export type WaitlistEntry = {
   entry_id: number; session_id: number; booking_id: number | null; status: WaitlistStatus;
   promoted_auto: boolean; status_reason: "membership" | "time_conflict" | "session_cancelled" | null;
   position: number | null; created_at: string; updated_at: string;
+  /** a place freed up at this time (the bell shows it); null = not yet. Undefined without the migration. */
+  notified_at?: string | null;
   class_name: string; trainer_name: string; branch_name: string; room_name: string; start_time: string; end_time: string;
 };
 
 // ---------- trainer class requests (migration_session_requests.sql) ----------
-export const REQUEST_MIN_AHEAD_MS = 3600_000;      // at least 1 hour ahead
+export const REQUEST_MIN_AHEAD_MS = 6 * 3600_000;  // at least 6 hours ahead (QA: 1 hour was too late to plan)
 export const REQUEST_MAX_DAYS = 60;                // at most 60 days ahead
 export const REQUEST_MAX_PENDING = 10;
 export const REQUEST_NOTE_MAX = 300;
@@ -463,15 +466,16 @@ export interface Api {
   /** Front desk hands out a free visit / merch. Codes: `redemption_used`, `redemption_not_active`, `redemption_auto`, `staff_only`. */
   useRedemption(redemptionId: number): Promise<Result>;
 
-  // ---------- waitlist ----------
-  /** Queue length per upcoming class: session_id -> people waiting. */
+  // ---------- "tell me when a place is free" ----------
+  /** Subscribers per upcoming class: session_id -> people subscribed. */
   waitlistCounts(): Promise<Record<number, number>>;
-  /** Own queue entries (waiting, booked from the queue, expired), newest class first. */
+  /** Own subscriptions (Waiting = subscribed, Promoted = booked it, Left, Expired), with `notified_at`. Newest class first. */
   myWaitlist(): Promise<WaitlistEntry[]>;
   /**
-   * Join the queue of a full class. Codes: `waitlist_joined` (+ `position`), `has_free_places`,
-   * `already_waiting`, `already_booked`, `waitlist_closed`, `waitlist_limit`, `time_conflict`,
-   * `membership_expired`, `membership_suspended`, `session_cancelled`, `staff_cannot_book`.
+   * Subscribe to a full class until it starts. When a place frees up, every subscriber is notified;
+   * nobody is booked automatically. Codes: `waitlist_joined`, `has_free_places`,
+   * `already_waiting`, `already_booked`, `class_started`, `waitlist_limit`, `time_conflict`,
+   * `membership_expired`, `membership_suspended`, `membership_frozen`, `session_cancelled`, `staff_cannot_book`.
    */
   joinWaitlist(sessionId: number): Promise<Result>;
   /** Codes: `waitlist_left`, `not_waiting`. */
@@ -498,15 +502,17 @@ export interface Api {
   /** Trainer: own requests. Admin: all requests, pending first. */
   listSessionRequests(): Promise<SessionRequest[]>;
   /**
-   * Trainer proposes a class; the end time follows from the class duration.
+   * Trainer proposes a class at least 6 hours ahead; the end time follows from the class duration.
+   * Overlapping requests of the same trainer are allowed.
    * Codes: `request_sent`, `trainer_only`, `request_too_soon`, `request_too_far`, `capacity_exceeds_room`,
-   * `room_overlap`, `trainer_overlap`, `request_overlap`, `request_limit`, `required`, `invalid_value`.
+   * `room_overlap`, `trainer_overlap`, `request_limit`, `required`, `invalid_value`.
    */
   submitSessionRequest(i: SessionRequestInput): Promise<Result>;
   /** Codes: `request_withdrawn`, `request_not_pending`. */
   withdrawSessionRequest(requestId: number): Promise<Result>;
   /**
-   * Admin. Approve creates the class in the schedule. Codes: `request_approved`, `request_rejected`,
+   * Admin. Approve creates the class in the schedule. A rejected request can be reviewed again
+   * (approved, or rejected with a new reason); approved / withdrawn ones are final. Codes: `request_approved`, `request_rejected`,
    * `request_not_pending`, `request_expired`, `room_overlap`, `trainer_overlap`, `capacity_exceeds_room`, `admin_only`.
    */
   reviewSessionRequest(requestId: number, approve: boolean, reason?: string): Promise<Result>;

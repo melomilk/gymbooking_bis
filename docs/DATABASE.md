@@ -271,6 +271,13 @@ Certificates live in the private Storage bucket `trainer-certificates` (5 MB, PD
 - `join_waitlist(session)` / `leave_waitlist(session)`; the queue closes 3 hours before the start; at most 5 classes at a time.
 - Views: `v_waitlist_counts` (public), `v_my_waitlist` (own, with the place in the queue).
 
+**Replaced by `migration_free_place_notify.sql` ("tell me when a place is free"):** a `Waiting` row means "subscribed".
+`waitlist.notified_at` (new) is set for every subscriber when a place frees up; `promote_waitlist()` no longer books
+anyone (the triggers still call it). `join_waitlist()` is open until the class starts (`class_started`), the
+3-hour cut-off is gone. Booking stays first come, first served through `book_session()`, which checks the capacity.
+`held_places_safe(session)` counts "going with a friend" holds (0 without that migration). `v_my_waitlist` gets
+`notified_at` as its last column.
+
 ## Reviews (`migration_reviews.sql`)
 
 - `class_reviews` — one per booking; rating 1–5, comment ≤ 500.
@@ -283,13 +290,16 @@ Certificates live in the private Storage bucket `trainer-certificates` (5 MB, PD
 
 - `session_requests` — trainer, class, room (+ branch, same composite FK as `class_sessions`), start/end, capacity,
   note, `status` Pending / Approved / Rejected / Withdrawn, `reject_reason`, `session_id` of the created class.
-- `submit_session_request(class, room, start, capacity, note)`: Trainer only; at least 1 hour and at most 60 days
+- `submit_session_request(class, room, start, capacity, note)`: Trainer only; at least 6 hours (`migration_trainer_requests_fix.sql`; was 1 hour) and at most 60 days
   ahead; end = start + class duration; capacity ≤ room size; the room and the trainer must be free
-  (`session_slot_problem()`: room_overlap / trainer_overlap / request_overlap with own pending requests);
+  (`session_slot_problem()`: room_overlap / trainer_overlap; since `migration_trainer_requests_fix.sql` own pending
+  requests may overlap — approving the second one fails with trainer_overlap);
   at most 10 pending requests.
 - `withdraw_session_request(id)`: own pending request.
 - `review_session_request(id, approve, reason)`: admin; approve re-checks the slot and inserts the class
   (`class_sessions` constraints still apply; their errors become result codes); reject stores the reason.
+  Since `migration_trainer_requests_fix.sql` a **Rejected** request can be reviewed again (approve, or reject with a
+  new reason); Approved and Withdrawn stay final.
 - Views: `v_session_requests` (trainer: own; admin: all), `v_class_types` and `v_rooms` (read-only lists for the
   form, since `classes` and `rooms` are admin-only tables).
 

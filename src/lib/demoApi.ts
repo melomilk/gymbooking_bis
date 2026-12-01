@@ -7,7 +7,7 @@ import type {
   ClubPerson, ClubVisit, MemberLookup, PublicProfile, BuddyInvite, FreezeInfo,
 } from "./types";
 import { CERT_MAX_BYTES, CERT_MAX_FILES, CERT_TYPES, ENTITY_ID, EXCUSE_DOC_MAX_BYTES, EXCUSE_DOC_TYPES,
-  MEMBERSHIP_PLANS, POINTS, REVIEW_MAX_CHARS, REVIEW_WINDOW_DAYS, REWARD_KINDS, WAITLIST_CLOSES_MS, WAITLIST_MAX,
+  MEMBERSHIP_PLANS, POINTS, REVIEW_MAX_CHARS, REVIEW_WINDOW_DAYS, REWARD_KINDS, WAITLIST_MAX,
   REQUEST_MAX_DAYS, REQUEST_MAX_PENDING, REQUEST_MIN_AHEAD_MS, REQUEST_NOTE_MAX, DEFAULT_CLUB_CAPACITY, VISIT_MAX_MS,
   BUDDY_HOLD_MS, BUDDY_MAX_PENDING, FREEZE_DAY_OPTIONS, FREEZE_MAX_DAYS_PER_YEAR, FREEZE_MAX_START_AHEAD_DAYS } from "./types";
 import { clubLoad, initialsOf, shortName } from "./club";
@@ -38,7 +38,8 @@ type DApplication = Omit<TrainerApplication, "member_fullname" | "phone_number">
 type DRedemption = { redemption_id: number; member_id: number; reward_id: number; cost: number; code: string;
   status: Redemption["status"]; created_at: string; used_at: string | null; cancelled_at: string | null; used_booking_id?: number | null };
 type DWait = { entry_id: number; session_id: number; member_id: number; status: WaitlistEntry["status"]; promoted_auto: boolean;
-  status_reason: WaitlistEntry["status_reason"]; booking_id: number | null; created_at: string; updated_at: string };
+  status_reason: WaitlistEntry["status_reason"]; booking_id: number | null; created_at: string; updated_at: string;
+  /** last time a place freed up while subscribed (the bell shows "a place is free") */ notified_at?: string | null };
 type DReview = { review_id: number; booking_id: number; member_id: number; session_id: number; trainer_id: number;
   rating: number; comment: string | null; created_at: string; updated_at: string };
 type Extra = {
@@ -519,39 +520,23 @@ function vRedemption(st: Store, r: DRedemption): Redemption {
     cost: r.cost, code: r.code, status: r.status, created_at: r.created_at, used_at: r.used_at, cancelled_at: r.cancelled_at };
 }
 
-// ---------- waitlist (same rules as promote_waitlist() in migration_waitlist.sql) ----------
+// ---------- "tell me when a place is free" (same rules as migration_free_place_notify.sql) ----------
+/**
+ * A place may have freed up (cancellation, capacity raised, held place released).
+ * Nobody is booked automatically (QA): every subscriber gets notified_at = now and
+ * sees "a place is free" in the bell; whoever books first gets it.
+ */
 function promoteWaitlist(st: Store, sessionId: number) {
   const s = st.sessions.find((x) => x.session_id === sessionId);
   if (!s) return;
-  const waiting = () => st.waitlist.filter((w) => w.session_id === sessionId && w.status === "Waiting")
-    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.entry_id - b.entry_id);
+  const waiting = st.waitlist.filter((w) => w.session_id === sessionId && w.status === "Waiting");
   if (s.cancelled_at) {
-    for (const w of waiting()) Object.assign(w, { status: "Expired", status_reason: "session_cancelled", updated_at: nowIso() });
+    for (const w of waiting) Object.assign(w, { status: "Expired", status_reason: "session_cancelled", updated_at: nowIso() });
     return;
   }
-  if (new Date(s.start_time).getTime() - Date.now() < WAITLIST_CLOSES_MS) return;
-  while (placesTaken(st, sessionId) < s.capacity) {
-    const w = waiting()[0];
-    if (!w) return;
-    const m = st.members.find((x) => x.member_id === w.member_id)!;
-    let reason: WaitlistEntry["status_reason"] = null;
-    if (m.membership_status === "Suspended" || m.membership_expiry < almatyYmd(s.start_time)) reason = "membership";
-    else if (st.bookings.some((b) => {
-      if (b.member_id !== m.member_id || b.session_id === sessionId || (b.booking_status !== "Confirmed" && b.booking_status !== "Attended")) return false;
-      const o = st.sessions.find((x) => x.session_id === b.session_id)!;
-      return new Date(o.start_time) < new Date(s.end_time) && new Date(s.start_time) < new Date(o.end_time);
-    })) reason = "time_conflict";
-    if (reason) { Object.assign(w, { status: "Expired", status_reason: reason, updated_at: nowIso() }); continue; }
-    let b = st.bookings.find((x) => x.member_id === m.member_id && x.session_id === sessionId);
-    if (b && b.booking_status !== "Cancelled") { Object.assign(w, { status: "Promoted", booking_id: b.booking_id, updated_at: nowIso() }); continue; }
-    if (b) Object.assign(b, { booking_status: "Confirmed", booking_time: nowIso(), cancelled_at: null, fee_forfeited: false });
-    else {
-      b = { booking_id: ++st.seq.bookings, member_id: m.member_id, session_id: sessionId, booking_status: "Confirmed",
-        booking_time: nowIso(), cancelled_at: null, fee_forfeited: false };
-      st.bookings.push(b);
-    }
-    Object.assign(w, { status: "Promoted", promoted_auto: true, booking_id: b.booking_id, updated_at: nowIso() });
-  }
+  if (new Date(s.start_time).getTime() <= Date.now()) return; // started: booking is closed anyway
+  if (placesTaken(st, sessionId) >= s.capacity) return;
+  for (const w of waiting) Object.assign(w, { notified_at: nowIso(), updated_at: nowIso() });
 }
 
 /** The member booked the class themself: no longer waiting for it. */
@@ -579,13 +564,15 @@ const visitsOf = (st: Store, memberId: number) => st.visits.filter((v) => v.memb
 const rangesOverlap = (a1: string, a2: string, b1: string, b2: string) =>
   new Date(a1) < new Date(b2) && new Date(b1) < new Date(a2);
 
-/** null if the slot is free, else room_overlap / trainer_overlap / request_overlap */
-function slotProblem(st: Store, trainerId: number, roomId: number, start: string, end: string, skip: number | null) {
+/**
+ * null if the slot is free, else room_overlap / trainer_overlap.
+ * Overlapping requests of one trainer are allowed (QA): the admin picks one, and
+ * approving the second then fails with trainer_overlap.
+ */
+function slotProblem(st: Store, trainerId: number, roomId: number, start: string, end: string) {
   const live = st.sessions.filter((s) => !s.cancelled_at && rangesOverlap(s.start_time, s.end_time, start, end));
   if (live.some((s) => s.room_id === roomId)) return "room_overlap";
   if (live.some((s) => s.trainer_id === trainerId)) return "trainer_overlap";
-  if (st.sessionRequests.some((q) => q.trainer_id === trainerId && q.status === "Pending" && q.request_id !== skip
-    && rangesOverlap(q.start_time, q.end_time, start, end))) return "request_overlap";
   return null;
 }
 
@@ -1295,7 +1282,7 @@ export const demoApi: Api = {
     const out: Record<number, number> = {};
     for (const w of st.waitlist) {
       const s = st.sessions.find((x) => x.session_id === w.session_id);
-      if (w.status !== "Waiting" || !s || s.cancelled_at || new Date(s.start_time).getTime() - Date.now() < WAITLIST_CLOSES_MS) continue;
+      if (w.status !== "Waiting" || !s || s.cancelled_at || new Date(s.start_time).getTime() <= Date.now()) continue;
       out[w.session_id] = (out[w.session_id] ?? 0) + 1;
     }
     return out;
@@ -1308,13 +1295,13 @@ export const demoApi: Api = {
     return st.waitlist.filter((w) => w.member_id === m.member_id).map((w) => {
       const s = st.sessions.find((x) => x.session_id === w.session_id)!;
       const v = vSession(st, s);
-      const closed = !!s.cancelled_at || new Date(s.start_time).getTime() - Date.now() < WAITLIST_CLOSES_MS;
+      const closed = !!s.cancelled_at || new Date(s.start_time).getTime() <= Date.now();
       const queue = st.waitlist.filter((q) => q.session_id === w.session_id && q.status === "Waiting")
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.entry_id - b.entry_id);
       return { entry_id: w.entry_id, session_id: w.session_id, booking_id: w.booking_id,
         status: w.status === "Waiting" && closed ? "Expired" : w.status, promoted_auto: w.promoted_auto, status_reason: w.status_reason,
         position: w.status === "Waiting" ? queue.findIndex((q) => q.entry_id === w.entry_id) + 1 : null,
-        created_at: w.created_at, updated_at: w.updated_at, class_name: v.class_name, trainer_name: v.trainer_name,
+        created_at: w.created_at, updated_at: w.updated_at, notified_at: w.notified_at ?? null, class_name: v.class_name, trainer_name: v.trainer_name,
         branch_name: v.branch_name, room_name: v.room_name, start_time: s.start_time, end_time: s.end_time } as WaitlistEntry;
     }).sort((a, b) => b.start_time.localeCompare(a.start_time));
   },
@@ -1327,7 +1314,8 @@ export const demoApi: Api = {
     const s = st.sessions.find((x) => x.session_id === sessionId);
     if (!s) return no("session_not_found");
     if (s.cancelled_at) return no("session_cancelled");
-    if (new Date(s.start_time).getTime() - Date.now() < WAITLIST_CLOSES_MS) return no("waitlist_closed");
+    // a subscription is possible until the class starts (QA: no 3-hour cut-off any more)
+    if (new Date(s.start_time).getTime() <= Date.now()) return no("class_started");
     if (m.membership_status === "Suspended") return no("membership_suspended");
     if (m.membership_expiry < almatyYmd(s.start_time)) return no("membership_expired");
     if (st.bookings.some((b) => b.member_id === m.member_id && b.session_id === sessionId
@@ -1469,7 +1457,7 @@ export const demoApi: Api = {
     if (st.sessionRequests.filter((q) => q.trainer_id === m.trainer_id && q.status === "Pending").length >= REQUEST_MAX_PENDING) return no("request_limit");
     const start = new Date(startMs).toISOString();
     const end = new Date(startMs + c.duration_min * 60_000).toISOString();
-    const problem = slotProblem(st, m.trainer_id, r.room_id, start, end, null);
+    const problem = slotProblem(st, m.trainer_id, r.room_id, start, end);
     if (problem) return no(problem);
     st.sessionRequests.push({ request_id: ++st.seq.sessionRequests, trainer_id: m.trainer_id, class_id: c.class_id, branch_id: r.branch_id,
       room_id: r.room_id, start_time: start, end_time: end, capacity: i.capacity, note, status: "Pending", reject_reason: null,
@@ -1494,21 +1482,22 @@ export const demoApi: Api = {
     if (!isAdmin(st)) return no("admin_only");
     const q = st.sessionRequests.find((x) => x.request_id === id);
     if (!q) return no("request_not_found");
-    if (q.status !== "Pending") return no("request_not_pending");
+    // a rejected request can be reviewed again (QA); approved / withdrawn ones are final
+    if (q.status !== "Pending" && q.status !== "Rejected") return no("request_not_pending");
     if (!approve) {
       Object.assign(q, { status: "Rejected", reject_reason: reason?.trim().slice(0, REQUEST_NOTE_MAX) || null, reviewed_at: nowIso() });
       save(st);
       return ok("request_rejected");
     }
     if (new Date(q.start_time).getTime() <= Date.now()) return no("request_expired");
-    const problem = slotProblem(st, q.trainer_id, q.room_id, q.start_time, q.end_time, q.request_id);
-    if (problem === "room_overlap" || problem === "trainer_overlap") return no(problem);
+    const problem = slotProblem(st, q.trainer_id, q.room_id, q.start_time, q.end_time);
+    if (problem) return no(problem);
     const room = st.rooms.find((x) => x.room_id === q.room_id)!;
     if (q.capacity > room.max_capacity) return no("capacity_exceeds_room");
     const sid = ++st.seq.class_sessions;
     st.sessions.push({ session_id: sid, class_id: q.class_id, trainer_id: q.trainer_id, branch_id: q.branch_id, room_id: q.room_id,
       start_time: q.start_time, end_time: q.end_time, capacity: q.capacity });
-    Object.assign(q, { status: "Approved", reviewed_at: nowIso(), session_id: sid });
+    Object.assign(q, { status: "Approved", reject_reason: null, reviewed_at: nowIso(), session_id: sid });
     save(st);
     return ok("request_approved");
   },
