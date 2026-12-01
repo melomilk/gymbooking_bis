@@ -77,3 +77,15 @@ export function nextMembershipExpiry(
 
 /** Formats an amount in tenge, e.g. 15 000 ₸. */
 export const fmtKzt = (amount: number) => `${String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0")}\u00a0₸`;
+
+/** Adds calendar days to YYYY-MM-DD (like `date + n` in PostgreSQL). */
+export function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** Number of days from `a` to `b` (both YYYY-MM-DD), like `b - a` in PostgreSQL. */
+export function daysBetweenYmd(a: string, b: string): number {
+  const ms = (ymd: string) => { const [y, m, d] = ymd.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((ms(b) - ms(a)) / 86400_000);
+}

@@ -4,16 +4,16 @@
 import type {
   AdminAnalytics, Api, AttendanceRow, CertificateFile, TrainerApplication, Branch, BookingRow, ClassType, Entity, Me, MemberRow, MembershipPlanMonths, Reader, Result, Room, RosterRow, Row, SessionRow, Trainer,
   Leaderboard, MyReview, PointsEntry, PointsSummary, Redemption, Review, Reward, TrainerRating, WaitlistEntry, SessionRequest,
-  ClubPerson, ClubVisit, MemberLookup, PublicProfile, BuddyInvite,
+  ClubPerson, ClubVisit, MemberLookup, PublicProfile, BuddyInvite, FreezeInfo,
 } from "./types";
 import { CERT_MAX_BYTES, CERT_MAX_FILES, CERT_TYPES, ENTITY_ID, EXCUSE_DOC_MAX_BYTES, EXCUSE_DOC_TYPES,
   MEMBERSHIP_PLANS, POINTS, REVIEW_MAX_CHARS, REVIEW_WINDOW_DAYS, REWARD_KINDS, WAITLIST_CLOSES_MS, WAITLIST_MAX,
   REQUEST_MAX_DAYS, REQUEST_MAX_PENDING, REQUEST_MIN_AHEAD_MS, REQUEST_NOTE_MAX, DEFAULT_CLUB_CAPACITY, VISIT_MAX_MS,
-  BUDDY_HOLD_MS, BUDDY_MAX_PENDING } from "./types";
+  BUDDY_HOLD_MS, BUDDY_MAX_PENDING, FREEZE_DAY_OPTIONS, FREEZE_MAX_DAYS_PER_YEAR, FREEZE_MAX_START_AHEAD_DAYS } from "./types";
 import { clubLoad, initialsOf, shortName } from "./club";
 import { almatyWeekStart, streakWeeks } from "./rewards";
 import { checkExcuse, checkTrainerApplication, cleanQuery, MIN_PASSWORD, normalizePhone, validName } from "./validate";
-import { CHECKIN_OPENS_MS, FREE_CANCEL_MS, nextMembershipExpiry } from "./format";
+import { addDaysYmd, CHECKIN_OPENS_MS, daysBetweenYmd, FREE_CANCEL_MS, nextMembershipExpiry } from "./format";
 
 const KEY = "gym-demo-v4"; // v4: club visits ("right now in the club") + public profiles
 const TZ_OFFSET_H = 5; // Asia/Almaty
@@ -53,7 +53,10 @@ type Extra = {
   buddyInvites: DBuddy[];
   /** membership renewals log (migration_admin_analytics.sql) */
   renewals: DRenewal[];
+  /** membership freezes (migration_membership_freeze.sql) */
+  freezes: DFreeze[];
 };
+type DFreeze = { freeze_id: number; member_id: number; start_date: string; end_date: string; created_at: string; ended_early_at: string | null };
 type DRenewal = { renewal_id: number; member_id: number; months: MembershipPlanMonths; price_kzt: number; renewed_at: string };
 type DBuddy = { invite_id: number; inviter_id: number; inviter_booking_id: number; session_id: number; friend_phone: string;
   friend_member_id: number | null; friend_booking_id: number | null; status: BuddyInvite["status"];
@@ -84,10 +87,10 @@ const STARTER_REWARDS: Omit<Reward, "reward_id">[] = [
 /** Stores saved by an older version lack the new lists. */
 function normalize(st: Store): Store {
   st.rewards ??= STARTER_REWARDS.map((r, i) => ({ ...r, reward_id: i + 1 }));
-  st.redemptions ??= []; st.waitlist ??= []; st.reviews ??= []; st.reviewPoints ??= {}; st.sessionRequests ??= []; st.visits ??= []; st.buddyInvites ??= []; st.renewals ??= [];
+  st.redemptions ??= []; st.waitlist ??= []; st.reviews ??= []; st.reviewPoints ??= {}; st.sessionRequests ??= []; st.visits ??= []; st.buddyInvites ??= []; st.renewals ??= []; st.freezes ??= [];
   for (const b of st.branches) b.club_capacity ??= DEFAULT_CLUB_CAPACITY;
   st.seq.rewards ??= st.rewards.reduce((m, r) => Math.max(m, r.reward_id), 0);
-  for (const k of ["redemptions", "waitlist", "reviews", "sessionRequests", "visits", "buddyInvites", "renewals"]) st.seq[k] ??= 0;
+  for (const k of ["redemptions", "waitlist", "reviews", "sessionRequests", "visits", "buddyInvites", "renewals", "freezes"]) st.seq[k] ??= 0;
   return st;
 }
 
@@ -565,6 +568,11 @@ function markBookedFromQueue(st: Store, memberId: number, sessionId: number, boo
 const visitOpen = (v: DVisit, now = Date.now()) => v.left_at === null && now - new Date(v.entered_at).getTime() < VISIT_MAX_MS;
 const effStatus = (m: MemberRow): Me["effective_status"] =>
   m.membership_status === "Suspended" ? "Suspended" : m.membership_expiry < todayYmd() ? "Expired" : "Active";
+// ---------- membership freeze (same rules as migration_membership_freeze.sql) ----------
+/** is_frozen_on(): the member's membership is frozen on this Almaty day (YYYY-MM-DD) */
+const frozenOn = (st: Store, memberId: number, ymd: string) =>
+  st.freezes.some((f) => f.member_id === memberId && f.start_date <= ymd && ymd <= f.end_date);
+const freezeDays = (f: DFreeze) => daysBetweenYmd(f.start_date, f.end_date) + 1;
 const visitsOf = (st: Store, memberId: number) => st.visits.filter((v) => v.member_id === memberId);
 
 // ---------- trainer class requests (same rules as migration_session_requests.sql) ----------
@@ -649,6 +657,7 @@ function bookFor(st: Store, m: DMember, sessionId: number): Result {
   });
   if (clash) return no("time_conflict");
   if (placesTaken(st, sessionId) >= s.capacity) return no("class_full"); // held places are not free
+  if (frozenOn(st, m.member_id, almatyYmd(s.start_time))) return no("membership_frozen"); // trg_freeze_guard_booking
   if (old) Object.assign(old, { booking_status: "Confirmed", booking_time: nowIso(), cancelled_at: null, fee_forfeited: false });
   else st.bookings.push({ booking_id: ++st.seq.bookings, member_id: m.member_id, session_id: sessionId, booking_status: "Confirmed",
     booking_time: nowIso(), cancelled_at: null, fee_forfeited: false });
@@ -1334,6 +1343,7 @@ export const demoApi: Api = {
     const mine = st.waitlist.filter((w) => w.member_id === m.member_id && w.status === "Waiting"
       && new Date(st.sessions.find((x) => x.session_id === w.session_id)!.start_time).getTime() > Date.now());
     if (mine.length >= WAITLIST_MAX) return no("waitlist_limit");
+    if (frozenOn(st, m.member_id, almatyYmd(s.start_time))) return no("membership_frozen"); // trg_freeze_guard_waitlist
     st.waitlist.push({ entry_id: ++st.seq.waitlist, session_id: sessionId, member_id: m.member_id, status: "Waiting",
       promoted_auto: false, status_reason: null, booking_id: null, created_at: nowIso(), updated_at: nowIso() });
     save(st);
@@ -1594,6 +1604,7 @@ export const demoApi: Api = {
       if (v.left_at === null && !visitOpen(v)) v.left_at = new Date(new Date(v.entered_at).getTime() + VISIT_MAX_MS).toISOString();
     }
     if (visitsOf(st, memberId).some((v) => v.left_at === null)) return no("already_in_club");
+    if (frozenOn(st, memberId, todayYmd())) return no("visit_membership_frozen"); // trg_freeze_guard_visit
     st.visits.push({ visit_id: ++st.seq.visits, member_id: memberId, branch_id: branchId, entered_at: nowIso(), left_at: null, marked_by: st.current });
     save(st);
     return ok("visit_started");
@@ -1625,6 +1636,85 @@ export const demoApi: Api = {
     });
     save(st);
     return { ok: true, code: "membership_renewed", membership_expiry: expiry };
+  },
+
+  // ---------- membership freeze ----------
+  async myFreeze(): Promise<FreezeInfo | null> {
+    const st = await load();
+    const m = me(st);
+    if (!m) return null;
+    const today = todayYmd();
+    const f = st.freezes.filter((x) => x.member_id === m.member_id && x.end_date >= today)
+      .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+    const used = st.freezes.filter((x) => x.member_id === m.member_id && x.start_date.slice(0, 4) === today.slice(0, 4))
+      .reduce((sum, x) => sum + freezeDays(x), 0);
+    return {
+      current: f ? { freeze_id: f.freeze_id, start_date: f.start_date, end_date: f.end_date, active: f.start_date <= today } : null,
+      used_days: used, max_days: FREEZE_MAX_DAYS_PER_YEAR,
+    };
+  },
+
+  async freezeMembership(startDate, days) {
+    const st = await load();
+    const m = me(st);
+    if (!m) return no("not_signed_in");
+    if (m.role === "Admin" || m.role === "Receptionist") return no("staff_cannot_freeze");
+    if (m.membership_status === "Suspended") return no("membership_suspended");
+    const today = todayYmd();
+    if (m.membership_expiry < today) return no("membership_expired");
+    if (!(FREEZE_DAY_OPTIONS as readonly number[]).includes(days)) return no("invalid_freeze_days");
+    const start = startDate || today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start < today || start > addDaysYmd(today, FREEZE_MAX_START_AHEAD_DAYS)) {
+      return no("invalid_freeze_start");
+    }
+    if (start > m.membership_expiry) return no("freeze_after_expiry");
+    if (st.freezes.some((f) => f.member_id === m.member_id && f.end_date >= today)) return no("already_frozen");
+    const used = st.freezes.filter((f) => f.member_id === m.member_id && f.start_date.slice(0, 4) === start.slice(0, 4))
+      .reduce((sum, f) => sum + freezeDays(f), 0);
+    if (used + days > FREEZE_MAX_DAYS_PER_YEAR) {
+      return { ok: false, code: "freeze_limit_reached", days_left: Math.max(FREEZE_MAX_DAYS_PER_YEAR - used, 0) };
+    }
+    const end = addDaysYmd(start, days - 1);
+    const inside = (sessionId: number) => {
+      const s = st.sessions.find((x) => x.session_id === sessionId);
+      if (!s || s.cancelled_at) return false;
+      const d = almatyYmd(s.start_time);
+      return start <= d && d <= end;
+    };
+    const count = st.bookings.filter((b) => b.member_id === m.member_id && b.booking_status === "Confirmed" && inside(b.session_id)).length;
+    if (count > 0) return { ok: false, code: "freeze_has_bookings", count };
+
+    st.freezes.push({ freeze_id: ++st.seq.freezes, member_id: m.member_id, start_date: start, end_date: end, created_at: nowIso(), ended_early_at: null });
+    // leave the queues of classes inside the freeze
+    for (const w of st.waitlist) {
+      if (w.member_id === m.member_id && w.status === "Waiting" && inside(w.session_id)) Object.assign(w, { status: "Left", updated_at: nowIso() });
+    }
+    m.membership_expiry = addDaysYmd(m.membership_expiry, days);
+    save(st);
+    return { ok: true, code: "membership_frozen_ok", start_date: start, end_date: end, membership_expiry: m.membership_expiry };
+  },
+
+  async unfreezeMembership() {
+    const st = await load();
+    const m = me(st);
+    if (!m) return no("not_signed_in");
+    const today = todayYmd();
+    const f = st.freezes.filter((x) => x.member_id === m.member_id && x.end_date >= today)
+      .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+    if (!f) return no("not_frozen");
+    let back: number;
+    if (f.start_date >= today) {
+      // not started yet (or started today): cancelled completely, all days come back
+      back = freezeDays(f);
+      st.freezes = st.freezes.filter((x) => x !== f);
+    } else {
+      // days from today on come back; today is already not frozen
+      back = daysBetweenYmd(today, f.end_date) + 1;
+      Object.assign(f, { end_date: addDaysYmd(today, -1), ended_early_at: nowIso() });
+    }
+    m.membership_expiry = addDaysYmd(m.membership_expiry, -back);
+    save(st);
+    return { ok: true, code: "membership_unfrozen", membership_expiry: m.membership_expiry };
   },
 
   // ---------- going with a friend ----------

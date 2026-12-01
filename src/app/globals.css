@@ -317,3 +317,10 @@ div.club-person { cursor: default; }
 .notif-icon { font-size: 1.1rem; line-height: 1.3; }
 .notif-text { display: flex; flex-direction: column; gap: .2rem; }
 .notif-time { font-size: .75rem; }
+
+/* ---------- membership freeze ---------- */
+.freeze-bar { border-left-color: #5aa9e6; }
+.freeze-bar.frozen { background: color-mix(in srgb, #5aa9e6 10%, var(--panel)); }
+.freeze-notice { border-left-color: #5aa9e6; }
+.plan-option.disabled { opacity: .45; cursor: not-allowed; }
+.btn.frozen-btn { white-space: nowrap; }

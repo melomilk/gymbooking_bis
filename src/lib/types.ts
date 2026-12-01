@@ -9,6 +9,9 @@ export type Result = {
   /** place in the queue, for `waitlist_joined` */ position?: number;
   /** new YYYY-MM-DD expiry date, for `membership_renewed` */ membership_expiry?: string;
   /** end of the held place, for `buddy_invited` */ expires_at?: string;
+  /** freeze period (YYYY-MM-DD, inclusive), for `membership_frozen_ok` */ start_date?: string; end_date?: string;
+  /** bookings inside the freeze, for `freeze_has_bookings` */ count?: number;
+  /** freeze days still allowed this year, for `freeze_limit_reached` */ days_left?: number;
 };
 /**
  * Answer to a password-reset request. IMITATION for the course project: no SMS is
@@ -140,6 +143,17 @@ export const MEMBERSHIP_PLANS: readonly MembershipPlan[] = [
   { months: 3, priceKzt: 40000, savePct: 11 },
   { months: 6, priceKzt: 72000, savePct: 20 },
 ] as const;
+
+// ---------- membership freeze (migration_membership_freeze.sql) ----------
+export const FREEZE_DAY_OPTIONS = [7, 14, 30] as const;
+export type FreezeDays = (typeof FREEZE_DAY_OPTIONS)[number];
+/** at most this many frozen days per calendar year */
+export const FREEZE_MAX_DAYS_PER_YEAR = 30;
+/** a freeze starts today or up to this many days ahead */
+export const FREEZE_MAX_START_AHEAD_DAYS = 14;
+/** `active` = already started (today is inside), otherwise planned */
+export type MembershipFreeze = { freeze_id: number; start_date: string; end_date: string; active: boolean };
+export type FreezeInfo = { current: MembershipFreeze | null; used_days: number; max_days: number };
 
 // ---------- trainer sign-up ----------
 export type ApplicationStatus = "Pending" | "Approved" | "Rejected";
@@ -311,7 +325,7 @@ export interface Api {
   /**
    * Books a place (FR-01, FR-02). Atomic: the session row is locked while seats are counted.
    * Codes: `booked`, `class_full`, `already_booked`, `class_started`,
-   * `membership_suspended`, `membership_expired`, `not_signed_in`, `session_not_found`.
+   * `membership_suspended`, `membership_expired`, `membership_frozen`, `not_signed_in`, `session_not_found`.
    */
   book(sessionId: number): Promise<Result>;
   /**
@@ -326,6 +340,20 @@ export interface Api {
    * `staff_cannot_renew`, `not_signed_in`.
    */
   renewMembership(months: MembershipPlanMonths): Promise<Result>;
+  /** My current or planned freeze and the days used this year. `null` if logged out or the migration is missing. */
+  myFreeze(): Promise<FreezeInfo | null>;
+  /**
+   * Freezes the membership from `startDate` (YYYY-MM-DD) for 7/14/30 days; the expiry moves forward by that many days.
+   * Codes: `membership_frozen_ok` (+ `start_date`, `end_date`, `membership_expiry`), `invalid_freeze_days`,
+   * `invalid_freeze_start`, `freeze_after_expiry`, `already_frozen`, `freeze_limit_reached` (+ `days_left`),
+   * `freeze_has_bookings` (+ `count`), `membership_expired`, `membership_suspended`, `staff_cannot_freeze`, `not_signed_in`.
+   */
+  freezeMembership(startDate: string, days: FreezeDays): Promise<Result>;
+  /**
+   * Ends the freeze early (unused days come back) or cancels a planned one.
+   * Codes: `membership_unfrozen` (+ `membership_expiry`), `not_frozen`, `not_signed_in`.
+   */
+  unfreezeMembership(): Promise<Result>;
 
   // ---------- trainer ----------
   /** The trainer's own sessions with attendee names (FR-10). */
@@ -498,7 +526,7 @@ export interface Api {
   /**
    * Front desk marks that a member came into the club.
    * Codes: `visit_started`, `already_in_club`, `member_not_found`, `branch_not_found`,
-   * `visit_membership_expired`, `visit_membership_suspended`, `staff_only`.
+   * `visit_membership_expired`, `visit_membership_suspended`, `visit_membership_frozen`, `staff_only`.
    */
   visitEnter(memberId: number, branchId: number): Promise<Result>;
   /** Front desk marks that the member left. Codes: `visit_ended`, `visit_not_open`, `staff_only`. */

@@ -16,6 +16,7 @@ import { attendanceRate, fmtRate } from "@/lib/stats";
 import { useSessionState } from "@/lib/useSessionState";
 import { PublicProfileToggle } from "@/components/ClubNow";
 import RenewMembershipModal from "@/components/RenewMembershipModal";
+import { MembershipFreezeBar } from "@/components/MembershipFreeze";
 import { BuddyInviteModal, ReceivedAcceptedLine, ReceivedInvites, SentInviteLine } from "@/components/Buddy";
 
 export default function ProfilePage() {
@@ -213,6 +214,9 @@ export default function ProfilePage() {
           )}
         </div>
       )}
+
+      {/* hidden without migration_membership_freeze.sql */}
+      <MembershipFreezeBar me={me} onChanged={async (r) => { setToast({ ok: r.ok, text: tr(r) }); await refresh(); await load(); }} />
 
       {/* undefined = the club migration is not applied yet */}
       {me.is_public !== undefined && (me.role === "Member" || me.role === "Trainer") && (

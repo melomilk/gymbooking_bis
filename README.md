@@ -189,7 +189,8 @@ Without environment variables, the app runs in **demo mode**: data is kept in th
    and `supabase/migration_excuse_no_show.sql`, then `supabase/migration_points_rewards.sql`,
    `supabase/migration_waitlist.sql` and `supabase/migration_reviews.sql` (in this order), then
    `supabase/migration_session_requests.sql`, `supabase/migration_club_presence.sql`,
-   `supabase/migration_membership_renewal.sql` and `supabase/migration_buddy_invite.sql`.
+   `supabase/migration_membership_renewal.sql`, `supabase/migration_buddy_invite.sql`,
+   `supabase/migration_admin_analytics.sql` and `supabase/migration_membership_freeze.sql` (last).
 2. Create `.env.local` (see `.env.example`):
 
    ```

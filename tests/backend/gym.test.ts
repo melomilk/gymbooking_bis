@@ -703,3 +703,113 @@ describe("Right now in the club (public profiles and club load)", () => {
     expect(sumCsv).toContain("Club visits");
   });
 });
+
+describe("Membership freeze (migration_membership_freeze.sql)", () => {
+  afterEach(() => vi.useRealTimers());
+  const RECEPTION = { phone: "+77000000003", password: "reception123" };
+  /** today in Almaty, like the demo API and the database */
+  const today = () => new Date(Date.now() + 5 * H).toISOString().slice(0, 10);
+
+  it("TC-53 freeze: expiry moves forward, frozen days can't be booked, ending early gives the days back", async () => {
+    const { addDaysYmd } = await import("../../src/lib/format");
+    const inside = await adminCreateSession(2 * DAY);   // inside a 7-day freeze from today
+    const after = await adminCreateSession(10 * DAY);   // after it
+    const m = await registerMember("+77019990011", "secret123");
+    expect(await api.myFreeze()).toEqual({ current: null, used_days: 0, max_days: 30 });
+
+    const r = await api.freezeMembership(today(), 7);
+    expect(r).toMatchObject({ ok: true, code: "membership_frozen_ok", start_date: today(), end_date: addDaysYmd(today(), 6),
+      membership_expiry: addDaysYmd(m.membership_expiry, 7) });
+    expect((await api.getMe())?.membership_expiry).toBe(addDaysYmd(m.membership_expiry, 7));
+    expect(await api.myFreeze()).toMatchObject({ current: { start_date: today(), active: true }, used_days: 7 });
+
+    expect(await api.book(inside.session_id)).toMatchObject({ ok: false, code: "membership_frozen" });
+    expect(await api.book(after.session_id)).toMatchObject({ ok: true, code: "booked" });
+
+    // started today -> cancelled completely: all 7 days come back, nothing counts for the year
+    expect(await api.unfreezeMembership()).toMatchObject({ ok: true, code: "membership_unfrozen", membership_expiry: m.membership_expiry });
+    expect(await api.myFreeze()).toEqual({ current: null, used_days: 0, max_days: 30 });
+    expect(await api.unfreezeMembership()).toMatchObject({ ok: false, code: "not_frozen" });
+    expect(await api.book(inside.session_id)).toMatchObject({ ok: true, code: "booked" });
+  });
+
+  it("TC-54 freeze guards: login, staff, days, start date, expiry, bookings inside, one at a time, 30 days a year", async () => {
+    const { addDaysYmd } = await import("../../src/lib/format");
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: false, code: "not_signed_in" });
+    await loginAdmin();
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: false, code: "staff_cannot_freeze" });
+    await api.logout();
+
+    const s = await adminCreateSession(3 * DAY);
+    const m = await registerMember("+77019990022", "secret123");
+    expect(await api.freezeMembership(today(), 10 as 7)).toMatchObject({ ok: false, code: "invalid_freeze_days" });
+    expect(await api.freezeMembership(addDaysYmd(today(), -1), 7)).toMatchObject({ ok: false, code: "invalid_freeze_start" });
+    expect(await api.freezeMembership(addDaysYmd(today(), 15), 7)).toMatchObject({ ok: false, code: "invalid_freeze_start" });
+
+    // a booking inside the period must be cancelled first
+    const b = await api.book(s.session_id);
+    expect(b).toMatchObject({ ok: true, code: "booked" });
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: false, code: "freeze_has_bookings", count: 1 });
+    const booking = (await api.myBookings(m.member_id)).find((x) => x.session_id === s.session_id)!;
+    expect(await api.cancel(booking.booking_id)).toMatchObject({ ok: true });
+    expect(await api.freezeMembership(today(), 14)).toMatchObject({ ok: true, code: "membership_frozen_ok" });
+    expect(await api.freezeMembership(addDaysYmd(today(), 14), 7)).toMatchObject({ ok: false, code: "already_frozen" });
+
+    // 3 days later the member ends it early: 3 days used, 11 come back
+    const expiryFrozen = (await api.getMe())!.membership_expiry;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 3 * DAY);
+    expect(await api.unfreezeMembership()).toMatchObject({ ok: true, membership_expiry: addDaysYmd(expiryFrozen, -11) });
+    expect(await api.myFreeze()).toMatchObject({ current: null, used_days: 3 });
+    expect(await api.freezeMembership(today(), 30)).toMatchObject({ ok: false, code: "freeze_limit_reached", days_left: 27 });
+    vi.useRealTimers();
+
+    // expired / suspended / start after expiry
+    await api.logout();
+    await loginAdmin();
+    await api.adminUpdate("members", m.member_id, { membership_expiry: addDaysYmd(today(), 3) });
+    await api.logout();
+    await api.login(m.phone_number, "secret123");
+    expect(await api.freezeMembership(addDaysYmd(today(), 5), 7)).toMatchObject({ ok: false, code: "freeze_after_expiry" });
+    await api.logout();
+    await loginAdmin();
+    await api.adminUpdate("members", m.member_id, { membership_expiry: "2020-01-01" });
+    await api.logout();
+    await api.login(m.phone_number, "secret123");
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: false, code: "membership_expired" });
+    await api.logout();
+    await loginAdmin();
+    await api.adminUpdate("members", m.member_id, { membership_status: "Suspended", membership_expiry: addDaysYmd(today(), 30) });
+    await api.logout();
+    await api.login(m.phone_number, "secret123");
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: false, code: "membership_suspended" });
+  });
+
+  it("TC-55 freeze: member leaves waitlists in the period, can't rejoin, and the front desk can't let them in", async () => {
+    const full = await adminCreateSession(3 * DAY, { capacity: 1 });
+    await registerMember("+77019990033", "secret123");
+    expect(await api.book(full.session_id)).toMatchObject({ ok: true, code: "booked" });
+    await api.logout();
+    const m = await registerMember("+77019990044", "secret123");
+    expect(await api.joinWaitlist(full.session_id)).toMatchObject({ ok: true, code: "waitlist_joined" });
+
+    expect(await api.freezeMembership(today(), 7)).toMatchObject({ ok: true, code: "membership_frozen_ok" });
+    expect((await api.myWaitlist()).find((e) => e.session_id === full.session_id)?.status).toBe("Left");
+    expect(await api.joinWaitlist(full.session_id)).toMatchObject({ ok: false, code: "membership_frozen" });
+    await api.logout();
+
+    expect(await api.login(RECEPTION.phone, RECEPTION.password)).toMatchObject({ ok: true });
+    expect(await api.visitEnter(m.member_id, 1)).toMatchObject({ ok: false, code: "visit_membership_frozen" });
+    await api.logout();
+
+    // a planned freeze (from tomorrow) doesn't stop today's visit
+    await api.login(m.phone_number, "secret123");
+    expect(await api.unfreezeMembership()).toMatchObject({ ok: true });
+    const { addDaysYmd } = await import("../../src/lib/format");
+    expect(await api.freezeMembership(addDaysYmd(today(), 1), 7)).toMatchObject({ ok: true });
+    expect(await api.myFreeze()).toMatchObject({ current: { active: false } });
+    await api.logout();
+    expect(await api.login(RECEPTION.phone, RECEPTION.password)).toMatchObject({ ok: true });
+    expect(await api.visitEnter(m.member_id, 1)).toMatchObject({ ok: true, code: "visit_started" });
+  });
+});
