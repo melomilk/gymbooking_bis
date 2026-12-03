@@ -1,10 +1,41 @@
 # PulseGym: Gym Booking System
 
+| | |
+|---|---|
+| **Lecture time** | Thursday, 8:00–11:00 |
+| **Group** | 67, Business Experts |
+| **Team** | 11 |
+| **Project** | PulseGym – gym class booking system |
+| **Live site** | https://gymbooking-bis.vercel.app |
+
+### Team
+
+| Student ID | GitHub | My contribution |
+|---|---|---|
+| 24B031962 | [@melomilk](https://github.com/melomilk) | Application and development: first MVP (pages, schema, booking rules), GitHub / Vercel / Supabase deployment, README |
+| 24B032210 | [@nyashkaaaa](https://github.com/nyashkaaaa) | Systems analysis and requirements: no-show status and excuse, attendance report, member progress, club presence, notification bell, kk/ru translations, technical docs, AI_USAGE.md |
+| 24B031058 | [@hiwoku](https://github.com/hiwoku) | Data and database: trainer sign-up, sign-up limit, points and rewards, waitlist, reviews, trainer class requests, membership freeze, QA fixes |
+| 24B031100 | [@Arnurka9](https://github.com/Arnurka9) | Architecture and security: Receptionist role and permission checks, Vitest backend tests, membership renewal, CSV export with formula-injection protection |
+| 24B032005 | [@saifollla](https://github.com/saifollla) | Testing, analytics and integration: 140 manual test cases in three rounds, bug fixes T1–T19, CLAUDE.md project rules |
+
+### Demo components (end-term)
+
+| Component | Status | Where in the code |
+|---|---|---|
+| 5+ functions | ✅ Works | Book, cancel, free-place notification, NFC / manual check-in, points and rewards, class requests, membership renewal and freeze, reviews: `supabase/schema.sql`, `supabase/migration_*.sql`, `src/lib/supabaseApi.ts` |
+| Multi-language (kk / en / ru) | ✅ Works (class descriptions typed by admins stay in English) | `src/lib/i18n.ts` |
+| Search | ✅ Works | `src/app/search/page.tsx`, `src/lib/supabaseApi.ts` |
+| Admin panel | ✅ Works | `src/app/admin/page.tsx` |
+
+Project documents: [aim and objectives](docs/aim-and-objectives.md) · [competitor analysis](docs/competitor-analysis.md) · [SWOT](docs/swot.md) · [use-case diagram](docs/diagrams/use-case.png) · [ER diagram](docs/diagrams/er-diagram.png) · [architecture](docs/diagrams/architecture.png) · [AI usage](AI_USAGE.md)
+
+---
+
+## What the system does
 A web application for booking group fitness classes (Yoga, Pilates, HIIT, Spinning, Zumba) across several gym branches.
 Members register with a phone number, browse the schedule and book a place. The system enforces class capacity and membership rules, and records attendance through an NFC check-in.
 
-**Live site:** https://gymbooking-bis.vercel.app
-**Course:** Basics of Information Systems, KBTU, team project (Business Experts)
+**Course:** Basics of Information Systems, KBTU, team project.
 
 ---
 
@@ -148,9 +179,14 @@ src/
     demoApi.ts            Same logic in the browser (demo mode, no database)
     i18n.ts               Kazakh / English / Russian texts
     types.ts, validate.ts, format.ts
+seed/
+  seed.sql                Demo data: branches, rooms, trainers, classes and 7 days of sessions
+docs/
+  aim-and-objectives.md, competitor-analysis.md, swot.md
+  diagrams/               use-case.png, er-diagram.png, architecture.png
+  API.md, ARCHITECTURE.md, DATABASE.md
 supabase/
   schema.sql              Tables, constraints, views, functions, security rules
-  seed.sql                Sample branches, rooms, trainers, classes and 7 days of sessions
   migration_trainer_signup.sql  Trainer applications, certificate storage, approve / reject
   migration_signup_rate_limit.sql  Limit on new accounts per minute (default 150)
   migration_receptionist.sql  Receptionist role for a database made from an older schema.sql
@@ -176,17 +212,22 @@ supabase/
 Requirements: Node.js 20 or newer.
 
 ```bash
-npm install
+git clone https://github.com/melomilk/gymbooking_bis.git
+cd gymbooking_bis
+npm ci
 npm run dev        # http://localhost:3000
+npm test           # automated tests (Vitest)
 ```
 
-Without environment variables, the app runs in **demo mode**: data is kept in the browser and two test accounts are available:
+Without environment variables, the app runs in **demo mode**: data is kept in the browser and these demo accounts are available:
 - Admin `+7 700 000 0001` / `admin123`
 - Trainer `+7 700 000 0002` / `trainer123`
+- Receptionist `+7 700 000 0003` / `reception123`
+- Member `+7 700 000 0004` / `member123`
 
 ### Connecting Supabase
 
-1. Create a Supabase project. In the **SQL Editor**, run `supabase/schema.sql`, then `supabase/seed.sql`,
+1. Create a Supabase project. In the **SQL Editor**, run `supabase/schema.sql`, then `seed/seed.sql`,
    then `supabase/migration_trainer_signup.sql`, `supabase/migration_signup_rate_limit.sql`
    and `supabase/migration_excuse_no_show.sql`, then `supabase/migration_points_rewards.sql`,
    `supabase/migration_waitlist.sql` and `supabase/migration_reviews.sql` (in this order), then
@@ -250,5 +291,4 @@ The project is deployed on **Vercel**, connected to this GitHub repository. Ever
 
 ## Team
 
-Business Experts, KBTU:
-Dzhadrinova Diana · Pak Milana · Mamedova Mariya · Seitbek Arnur · Safiyulla Aizere
+Team 11, group 67 "Business Experts", KBTU. Members and contributions: see the table at the top of this file.
