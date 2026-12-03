@@ -25,7 +25,7 @@ Keep solutions simple and suitable for a course project. Avoid over-engineering.
 | `src/app/` | Pages: `/` (schedule), `login`, `verify`, `reset`, `profile`, `search`, `trainer`, `receptionist`, `admin`; `api/` routes |
 | `src/components/` | `Header`, `Providers` (auth + language), `Modal`, `Toast`, `CrudSection`, `TrainerFields` |
 | `src/lib/` | `types.ts`, `api.ts`, `demoApi.ts`, `supabaseApi.ts`, `validate.ts`, `format.ts`, `stats.ts`, `i18n.ts`, `useSessionState.ts` |
-| `supabase/` | `schema.sql`, `seed.sql`, `migration_*.sql` |
+| `supabase/` | `schema.sql`, `migration_*.sql` (demo data: `seed/seed.sql`) |
 | `tests/` | `setup.ts` (in-memory localStorage), `backend/gym.test.ts`, `backend/helpers.ts` |
 | `docs/` | `API.md`, `ARCHITECTURE.md`, `DATABASE.md` |
 
