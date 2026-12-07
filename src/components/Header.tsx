@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { LANGS, type Lang } from "@/lib/i18n";
 import { useAuth, useT } from "./Providers";
 import NotificationBell from "./Notifications";
+import Logo from "./Logo";
 
 export default function Header() {
   const { me, logout } = useAuth();
@@ -22,7 +23,7 @@ export default function Header() {
     <>
       {api.mode === "demo" && <div className="demo-banner">{t("demo_banner")}</div>}
       <header className="header">
-        <Link href="/" className="logo">PULSE<span>GYM</span></Link>
+        <Link href="/" className="logo" aria-label="PulseGym"><Logo /></Link>
         <nav>
           {link("/", t("nav_classes"))}
           {me && link("/profile", t("nav_profile"))}

@@ -26,6 +26,7 @@ const en = {
   // schedule
   hero_title: "Book your next class",
   hero_sub: "Yoga, Pilates, HIIT, Spinning and Zumba. Pick a time and reserve your place.",
+  hero_cta: "See the schedule",
   filter_all_branches: "All branches",
   filter_all_classes: "All classes",
   filter_any_day: "Any day",
@@ -815,6 +816,7 @@ const ru: Record<Key, string> = {
 
   hero_title: "Запишитесь на занятие",
   hero_sub: "Йога, пилатес, HIIT, сайклинг и зумба. Выберите время и забронируйте место.",
+  hero_cta: "Смотреть расписание",
   filter_all_branches: "Все филиалы",
   filter_all_classes: "Все занятия",
   filter_any_day: "Любой день",
@@ -1593,6 +1595,7 @@ const kk: Record<Key, string> = {
 
   hero_title: "Келесі сабағыңызға жазылыңыз",
   hero_sub: "Йога, пилатес, HIIT, сайклинг және зумба. Уақытты таңдап, орын брондаңыз.",
+  hero_cta: "Кестені көру",
   filter_all_branches: "Барлық филиалдар",
   filter_all_classes: "Барлық сабақтар",
   filter_any_day: "Кез келген күн",
