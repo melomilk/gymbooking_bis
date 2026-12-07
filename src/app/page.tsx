@@ -11,7 +11,6 @@ import { Stars } from "@/components/Rewards";
 import { useSessionState } from "@/lib/useSessionState";
 import { ClubNowWidget } from "@/components/ClubNow";
 import { BuddyBanner } from "@/components/Buddy";
-import ClassTiles from "@/components/ClassTiles";
 
 type Alt = { session: SessionRow; options: SessionRow[]; reason: string };
 
@@ -89,12 +88,6 @@ export default function SchedulePage() {
   useEffect(() => { if (!authLoading) load(); }, [authLoading, load]);
 
   const classNames = useMemo(() => Array.from(new Set(sessions.map((s) => s.class_name))).sort(), [sessions]);
-  // one tile per class type, with the description of its first session (visual only)
-  const classTiles = useMemo(() => classNames.map((name) => ({ name, description: sessions.find((s) => s.class_name === name)?.description ?? "" })), [classNames, sessions]);
-  // hero title: last word in the accent colour, works for every language
-  const heroWords = t("hero_title").split(" ");
-  const heroLast = heroWords.pop();
-  const heroLead = heroWords.join(" ");
   const days = useMemo(() => Array.from(new Set(sessions.map((s) => dayKey(s.start_time)))), [sessions]);
   // a remembered choice that no longer exists (e.g. that day has passed) falls back to "all"
   const branch = branchSel === "all" || branches.some((b) => String(b.branch_id) === branchSel) ? branchSel : "all";
@@ -145,14 +138,27 @@ export default function SchedulePage() {
 
   return (
     <>
-      <section className="hero-band">
-        <div className="hero-inner">
-          <span className="hero-bg-word" aria-hidden="true">PULSE</span>
-          <h1 className="hero-title">{heroLead} <span>{heroLast}</span></h1>
-          <div className="hero-side">
-            <p>{t("hero_sub")}</p>
-            <a href="#schedule" className="btn">{t("hero_cta")}</a>
-          </div>
+      <section className="hero">
+        <div className="hero-text">
+          <p className="hero-kicker">{t("hero_kicker")}</p>
+          <h1><HeroTitle text={t("hero_title")} /></h1>
+          <p className="hero-sub">{t("hero_sub")}</p>
+          <a href="#schedule" className="btn hero-cta">
+            {t("hero_cta")}
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5" /></svg>
+          </a>
+          {!loading && (
+            <dl className="hero-stats">
+              <div><dt>{t("hero_stat_classes")}</dt><dd>{sessions.length}</dd></div>
+              <div><dt>{t("hero_stat_types")}</dt><dd>{classNames.length}</dd></div>
+              <div><dt>{t("hero_stat_branches")}</dt><dd>{branches.length}</dd></div>
+            </dl>
+          )}
+        </div>
+        {/* decoration only (diagonal stripes from the design references) */}
+        <div className="hero-art" aria-hidden="true">
+          <span className="stripe s1" /><span className="stripe s2" /><span className="stripe s3" /><span className="stripe s4" />
+          <svg className="hero-pulse" viewBox="0 0 64 64"><path d="M4 34h16l3.5-7 4.5 13 5-25 4.5 30 3.5-11H60" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </div>
       </section>
 
@@ -180,9 +186,6 @@ export default function SchedulePage() {
       )}
 
       {!staff && <BuddyBanner invites={invitesToMe} />}
-
-      <ClassTiles items={classTiles} active={cls}
-        onPick={(name) => { setCls(cls === name ? "all" : name); document.getElementById("schedule")?.scrollIntoView({ behavior: "smooth" }); }} />
 
       <ClubNowWidget />
 
@@ -314,4 +317,11 @@ export default function SchedulePage() {
       <Toast msg={toast} onDone={() => setToast(null)} />
     </>
   );
+}
+
+/** Hero heading with the last word in the brand colour (presentation only). */
+function HeroTitle({ text }: { text: string }) {
+  const i = text.trimEnd().lastIndexOf(" ");
+  if (i < 0) return <>{text}</>;
+  return <>{text.slice(0, i)} <span className="accent">{text.slice(i + 1)}</span></>;
 }

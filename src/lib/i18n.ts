@@ -26,7 +26,6 @@ const en = {
   // schedule
   hero_title: "Book your next class",
   hero_sub: "Yoga, Pilates, HIIT, Spinning and Zumba. Pick a time and reserve your place.",
-  hero_cta: "See the schedule",
   filter_all_branches: "All branches",
   filter_all_classes: "All classes",
   filter_any_day: "Any day",
@@ -797,6 +796,20 @@ const en = {
   wl_subscribed: "Subscribed",
   wl_place_free_now: "A place is free now — book it before someone else does!",
   notif_place_free: "A place freed up in {class} on {day} at {time} ({branch}). Book it quickly — the first to book gets it!",
+  // footer
+  footer_tagline: "Group fitness classes in Almaty. Pick a time, book a place and come to train.",
+  footer_branches: "Branches",
+  footer_nav: "Navigation",
+  footer_project: "About the project",
+  footer_project_note: "Course project for Basics of Information Systems, KBTU.",
+  footer_source: "Code on GitHub",
+  footer_on_map: "Open on the map",
+  footer_to_top: "Back to top",
+  hero_kicker: "Group training · Almaty",
+  hero_cta: "Choose a class",
+  hero_stat_classes: "classes in the schedule",
+  hero_stat_types: "workout types",
+  hero_stat_branches: "branches",
 };
 
 export type Key = keyof typeof en;
@@ -816,7 +829,6 @@ const ru: Record<Key, string> = {
 
   hero_title: "Запишитесь на занятие",
   hero_sub: "Йога, пилатес, HIIT, сайклинг и зумба. Выберите время и забронируйте место.",
-  hero_cta: "Смотреть расписание",
   filter_all_branches: "Все филиалы",
   filter_all_classes: "Все занятия",
   filter_any_day: "Любой день",
@@ -1578,6 +1590,20 @@ const ru: Record<Key, string> = {
   wl_subscribed: "Вы подписаны",
   wl_place_free_now: "Место освободилось — успейте записаться!",
   notif_place_free: "Освободилось место на {class}: {day}, {time} ({branch}). Успейте записаться — место получит тот, кто первым запишется!",
+  // footer
+  footer_tagline: "Групповые тренировки в Алматы. Выберите время, запишитесь и приходите заниматься.",
+  footer_branches: "Филиалы",
+  footer_nav: "Навигация",
+  footer_project: "О проекте",
+  footer_project_note: "Учебный проект по курсу «Основы информационных систем», КБТУ.",
+  footer_source: "Код на GitHub",
+  footer_on_map: "Открыть на карте",
+  footer_to_top: "Наверх",
+  hero_kicker: "Групповые тренировки · Алматы",
+  hero_cta: "Выбрать занятие",
+  hero_stat_classes: "занятия в расписании",
+  hero_stat_types: "виды тренировок",
+  hero_stat_branches: "филиалы",
 };
 
 const kk: Record<Key, string> = {
@@ -1595,7 +1621,6 @@ const kk: Record<Key, string> = {
 
   hero_title: "Келесі сабағыңызға жазылыңыз",
   hero_sub: "Йога, пилатес, HIIT, сайклинг және зумба. Уақытты таңдап, орын брондаңыз.",
-  hero_cta: "Кестені көру",
   filter_all_branches: "Барлық филиалдар",
   filter_all_classes: "Барлық сабақтар",
   filter_any_day: "Кез келген күн",
@@ -2357,6 +2382,20 @@ const kk: Record<Key, string> = {
   wl_subscribed: "Жазылдыңыз",
   wl_place_free_now: "Орын босады — үлгеріп жазылыңыз!",
   notif_place_free: "{class} сабағында орын босады: {day}, {time} ({branch}). Тез жазылыңыз — орынды бірінші жазылған алады!",
+  // footer
+  footer_tagline: "Алматыдағы топтық жаттығулар. Уақытты таңдап, жазылыңыз да, жаттығуға келіңіз.",
+  footer_branches: "Филиалдар",
+  footer_nav: "Навигация",
+  footer_project: "Жоба туралы",
+  footer_project_note: "ҚБТУ, «Ақпараттық жүйелер негіздері» курсы бойынша оқу жобасы.",
+  footer_source: "GitHub-тағы код",
+  footer_on_map: "Картадан ашу",
+  footer_to_top: "Жоғарыға",
+  hero_kicker: "Топтық жаттығулар · Алматы",
+  hero_cta: "Сабақ таңдау",
+  hero_stat_classes: "кестедегі сабақтар",
+  hero_stat_types: "жаттығу түрлері",
+  hero_stat_branches: "филиалдар",
 };
 
 export const DICTS: Record<Lang, Record<Key, string>> = { en, ru, kk };
